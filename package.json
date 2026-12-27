@@ -1,7 +1,7 @@
 {
   "name": "dreambrowser",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Windows Chrome extension and local MCP server for scoped background browsing",
   "type": "module",
   "engines": {
@@ -15,7 +15,8 @@
     "e2e": "node --import tsx tests/e2e.ts",
     "roundtrip": "node --import tsx tests/roundtrip.ts",
     "smoke": "node --import tsx tests/packaged.ts",
-    "verify": "npm run check && npm run build && npm run build:test -- --extension-only && npm test && npm run e2e && npm run roundtrip && npm run smoke"
+    "pointer": "node --import tsx tests/pointer.ts",
+    "verify": "npm run check && npm run build && npm run build:test -- --extension-only && npm test && npm run e2e && npm run pointer && npm run roundtrip && npm run smoke"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",

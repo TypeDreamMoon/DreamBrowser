@@ -38,7 +38,7 @@ server.mjs  ──按 UUID──▶ Host A                      Host B
               Windows 当前用户命名管道，每个资料一个宿主
 ```
 
-- Chrome 启动 `DreamBrowser.Host.exe`。扩展通过独立的 `com.dreambrowser.host` 长连接注册。宿主仅在运行时向当前用户的 LocalAppData 下 `DreamBrowser/run` 写入发现信息。不同资料各自使用一个 UUID。关闭宿主时，Windows 自动删除对应文件。
+- Chrome 启动 `DreamBrowser.Host.exe`。扩展通过独立的 `com.dreambrowser.host` 长连接注册。宿主向当前用户的 LocalAppData 下 `DreamBrowser/run` 写入连接记录。不同资料各自使用一个 UUID。正常退出时，Windows 自动删除对应文件。若系统重启后仍有记录，新宿主会先取得该资料的首个管道实例，再验证旧记录并重建。其他资料、格式不符的文件和仍在写入的记录会保留。
 - MCP 客户端启动 `server.mjs`。每个请求重新发现在线资料，按 ID 建立短连接。缺少目标、资料有歧义、连接失效时拒绝操作，不自动转交其他浏览器。Chrome 标准流与命名管道均采用 4 字节小端长度和 UTF-8 JSON。到扩展的单次请求最大 256 KiB，扩展响应上限 12 MiB。MCP 结果另有客户端大小限制。
 - `extension/session.ts` 管理授权、任务、取消和最近活动。页面以随机 tab 标识对外，内部绑定 Chrome 标签、窗口、文档和完整地址。每个已授权页同一时间执行一项任务。批量打开最多同时 8 项，只串行创建和检查分组。重连不重放动作。
 - `extension/actions.ts` 使用隔离环境的 DOM 事件执行有限操作。普通操作不连接 debugger。首次后台截图会连接目标标签。后续截图复用同一连接，每次只请求当前视口 PNG，读取结束立即停止帧流。授权结束、暂停、严格模式、取消或断线会释放对应连接。不会调用系统鼠标、键盘、屏幕捕获或激活窗口的 API。用户接管、页面脚本或重定向与检查之间仍然可能出现竞态。

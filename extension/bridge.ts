@@ -83,5 +83,6 @@ export function startNative(session: Session) {
   }
   session.reconnect = () => { release?.(); void connect() }
   chrome.alarms.onAlarm.addListener(a => { if (a.name === alarm) void connect() })
+  chrome.runtime.onStartup.addListener(() => { void connect() })
   void connect()
 }

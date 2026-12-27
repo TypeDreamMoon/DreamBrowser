@@ -1,0 +1,108 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { setImmediate } from 'node:timers/promises'
+import { startNative } from '../extension/bridge.js'
+import { Session } from '../extension/session.js'
+import type { Args } from '../shared/types.js'
+
+function event<T>() {
+  const callbacks: Array<(v:T) => void> = []
+  return {addListener: (callback:(v:T)=>void) => callbacks.push(callback), fire: (v:T)=>callbacks.forEach(f => f(v))}
+}
+function storage() {
+  const data: Args = {}
+  return {
+    setAccessLevel: async () => {},
+    get: async (key:string) => ({[key]: structuredClone(data[key])}),
+    set: async (value:Args) => {Object.assign(data,structuredClone(value))},
+    clear: () => { for (const key of Object.keys(data)) delete data[key] }
+  }
+}
+function port() {
+  const sent:Args[] = []
+  return {sent,onMessage:event<Args>(),onDisconnect:event<void>(),postMessage:(m:Args)=>sent.push(m),disconnect:()=>{}}
+}
+
+test('native handshake, stale messages, backoff and session/local lifetimes', async t => {
+  const ports: Array<ReturnType<typeof port>> = []
+  const retries: number[] = []
+  const original = globalThis.chrome
+  t.after(() => { Object.assign(globalThis, {chrome:original}) })
+  const onAlarm = event<{name:string}>()
+  const onStartup = event<void>()
+  const sessionStore = storage()
+  const api = {
+    storage:{local:storage(),session:sessionStore},
+    permissions:{contains:async()=>true},
+    runtime:{
+      onStartup,
+      connectNative(name:string) {
+        assert.equal(name,'com.dreambrowser.host')
+        const p = port()
+        ports.push(p)
+        return p
+      }
+    },
+    alarms:{onAlarm,create:async (_:string, options:Args)=>retries.push(options.delayInMinutes),clear:async()=>{}}
+  }
+  Object.assign(globalThis,{chrome:api})
+  const session = new Session()
+  startNative(session)
+  await session.ready
+  await setImmediate()
+  const hello = ports[0].sent[0]
+  assert.equal(hello.kind,'hello')
+  assert.equal(hello.version,1)
+  assert.ok(hello.profileId)
+  onStartup.fire()
+  await setImmediate()
+  assert.equal(ports.length,1)
+  const request = {kind:'request',tool:'browser_status',args:{},id:randomUUID()}
+  ports[0].onMessage.fire(request)
+  await setImmediate()
+  assert.equal(ports[0].sent.length,1)
+  ports[0].onDisconnect.fire()
+  assert.deepEqual(retries,[0.5])
+  onAlarm.fire({name:'dreambrowser-reconnect'})
+  await setImmediate()
+  ports[1].onDisconnect.fire()
+  assert.deepEqual(retries,[0.5,1])
+  await session.ui({type:'ui',action:'reconnect'})
+  await setImmediate()
+  assert.deepEqual(ports[2].sent,[hello])
+  const ready = {kind:'ready',version:1}
+  ports[1].onMessage.fire(ready)
+  assert.equal(session.connected,false)
+  ports[2].onMessage.fire(ready)
+  ports[2].onMessage.fire(request)
+  await setImmediate()
+  assert.equal(session.connected,true)
+  assert.equal(ports[2].sent[1].result.strict,false)
+  assert.equal(ports[2].sent[1].result.allowExport,false)
+  assert.equal(ports[2].sent[1].result.paused,false)
+  await session.ui({type:'ui',action:'allowOrigin',origin:'https://example.test'})
+  await session.ui({type:'ui',action:'settings',strict:true,allowExport:true,paused:true,label:'工作'})
+  await setImmediate()
+  assert.equal(ports[3].sent[0].label,'工作')
+  assert.equal(ports[3].sent[0].profileId,hello.profileId)
+  ports[3].onMessage.fire(ready)
+  ports[2].onDisconnect.fire()
+  assert.equal(session.connected,true)
+  assert.equal(ports[3].sent.length,1,'reconnection must never replay previous actions')
+  ports[3].onDisconnect.fire()
+  assert.deepEqual(retries,[0.5,1,0.5])
+  const inspect = () => new Session().ui({type:'ui',action:'state'})
+  const resumed = await inspect()
+  assert.equal(resumed.allowExport,true)
+  assert.deepEqual(resumed.allowedOrigins,['https://example.test'])
+  sessionStore.clear()
+  const restarted = await inspect()
+  assert.equal(restarted.profileId,hello.profileId)
+  assert.equal(restarted.label,'工作')
+  assert.equal(restarted.paused,true)
+  assert.equal(restarted.strict,true)
+  assert.equal(restarted.allowExport,false)
+  assert.deepEqual(restarted.allowedOrigins,[])
+  assert.deepEqual(restarted.tasks,[])
+})

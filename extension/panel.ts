@@ -205,7 +205,11 @@ export function startPanel(doc: Document, api: PanelApi) {
     pause.title = s?.paused ? '恢复 AI 访问' : '暂停 AI 访问并取消当前任务'
     pause.classList.toggle('resume', !!s?.paused)
     pause.disabled = busy || !s
-    for (const key of ['strict', 'allowExport'] as const) {
+    el('limitedSites').hidden = !s || s.allowAllSites
+    el('sitePolicy').textContent = !s ? '' : s.allowAllSites
+      ? '关闭会取消当前任务，收回不在允许列表内的工具页面授权，并保留标签。'
+      : '仅允许下方列表中的站点。此开关按个人资料保存。'
+    for (const key of ['strict', 'allowExport', 'allowAllSites'] as const) {
       input(key).checked = !!s?.[key]
       input(key).disabled = busy || !s
     }
@@ -286,7 +290,7 @@ export function startPanel(doc: Document, api: PanelApi) {
   button('accept').onclick = () => grant('control')
   button('reconnect').onclick = () => run(() => send('reconnect'))
   button('pause').onclick = () => run(() => send('settings', { paused: !state?.paused }))
-  for (const key of ['strict', 'allowExport']) {
+  for (const key of ['strict', 'allowExport', 'allowAllSites']) {
     input(key).onchange = () => {
       const checked = input(key).checked
       run(() => send('settings', { [key]: checked }))
@@ -309,9 +313,8 @@ export function startPanel(doc: Document, api: PanelApi) {
     event.preventDefault()
     const parsed = parseSite(site.value)
     if (!parsed || button('allow').disabled) return
-    // Must be invoked synchronously inside the user's submission gesture.
     run(async () => {
-      if (!await api.request(parsed.pattern)) throw new PanelError('未获得 Chrome 网站权限，未添加站点。')
+      if (!await api.request(parsed.pattern)) throw new PanelError('未获得权限，请先在 Chrome 的扩展详情中允许访问此站点。')
       let updated: State
       try {
         updated = await send('allowOrigin', { origin: parsed.origin })
@@ -337,7 +340,7 @@ export function startPanel(doc: Document, api: PanelApi) {
 if (typeof document !== 'undefined' && typeof chrome !== 'undefined' && chrome.runtime?.id) {
   startPanel(document, {
     active: async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0],
-    request: pattern => chrome.permissions.request({ origins: [pattern] }),
+    request: pattern => chrome.permissions.contains({ origins: [pattern] }),
     send: message => chrome.runtime.sendMessage(message),
   })
 }

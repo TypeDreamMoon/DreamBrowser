@@ -118,6 +118,7 @@ li button, .failed { color: var(--danger) }
 form .line { margin: 12px 0 6px; justify-content: space-between }
 input:not([type=checkbox]), #allow { width: 100% }
 #allow { margin-top: 14px }
+#limitedSites { margin-top: 12px }
 #scope { min-height: 1.6em }
 code { display: block; font-size: 12px; margin-top: 6px; user-select: all }
 .toggle { cursor: pointer; justify-content: space-between }

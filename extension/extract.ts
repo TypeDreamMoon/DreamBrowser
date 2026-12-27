@@ -1,4 +1,4 @@
-import { BrowserError, type Args, type Grant, type Result } from '../shared/types.js';
+import { BrowserError, type Args, type Grant, type Result, type SiteScope } from '../shared/types.js';
 
 const maxBytes = 6 * 1024 * 1024;
 const maxText = 6_000_000;
@@ -290,10 +290,10 @@ function validSignature(bytes: Uint8Array, mime: string): boolean {
 
 // Only a DOM image with a verified reference can reach this fallback. Never use
 // the broader host permission pattern in place of the user's exact origin list.
-async function fetchImage(resource: string | undefined, origins: string[], signal: AbortSignal): Promise<Result> {
+async function fetchImage(resource: string | undefined, origins: SiteScope, signal: AbortSignal): Promise<Result> {
   if (!resource) throw unavailable();
   const u = new URL(resource);
-  if (!origins.includes(u.origin) || !/^https?:$/.test(u.protocol) || u.username || u.password
+  if ((origins !== 'all' && !origins.includes(u.origin)) || !/^https?:$/.test(u.protocol) || u.username || u.password
       || /[?#]/.test(resource) || !/\.(?:png|jpe?g|gif|webp)$/i.test(u.pathname)) throw unavailable();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
@@ -396,7 +396,7 @@ async function inspect(grant: Grant, request: PageRequest, signal: AbortSignal):
 }
 
 export async function extract(tool: string, grant: Grant, args: Args, signal: AbortSignal,
-                              allowedOrigins: string[] = []): Promise<Result> {
+                              allowedOrigins: SiteScope = []): Promise<Result> {
   signal.throwIfAborted();
   validate(tool, grant, args);
   const imageIndex = tool === 'browser_image' ? Number(args.ref.split('_')[1]) : null;

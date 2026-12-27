@@ -1,5 +1,6 @@
 export type Args = Record<string, any>
 export type Result = Record<string, any>
+export type SiteScope = 'all' | string[]
 export type Dispatch = (tool: string, args: Args, signal: AbortSignal) => Promise<Result>
 
 export interface Grant {
@@ -21,6 +22,7 @@ export interface State {
   profileId: string
   label: string
   strict: boolean
+  allowAllSites: boolean
   allowExport: boolean
   paused: boolean
   allowedOrigins: string[]

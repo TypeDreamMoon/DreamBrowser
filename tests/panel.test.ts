@@ -18,7 +18,7 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
   const doc = dom.window.document
   const state: State = {
     connected: true, profileId: 'profile-id', label: '研究', paused: false, strict: false,
-    allowExport: false, allowedOrigins: [], grants: [], tasks: [], recent: [], ...initial,
+    allowExport: false, allowAllSites: true, allowedOrigins: [], grants: [], tasks: [], recent: [], ...initial,
   }
   const active = { id: page.tabId, url: page.url + '?private=test', title: page.title, status: 'complete' as const, incognito: false }
   const messages: Parameters<PanelApi['send']>[0][] = []
@@ -88,6 +88,20 @@ test('defaults are explicit and read access requests no host permission or priva
   assert.equal(get('noGrants').hidden, false)
 })
 
+test('all websites defaults on, can be narrowed and leaves export untouched', async t => {
+  const {get, click, messages, patterns} = await mount(t)
+  await click('sites')
+  assert.equal(get('allowAllSites').checked, true)
+  assert.equal(get('limitedSites').hidden, true)
+  await click('allowAllSites')
+  assert.equal(get('limitedSites').hidden, false)
+  assert.deepEqual(messages.at(-1), {type:'ui', action:'settings', allowAllSites:false})
+  await click('allowAllSites')
+  assert.equal(get('limitedSites').hidden, true)
+  assert.equal(get('allowExport').checked, false)
+  assert.deepEqual(patterns, [])
+})
+
 test('control confirmation is tied to the same active tab and location', async t => {
   const { click, messages, get, active, panel } = await mount(t)
   await click('control')
@@ -144,8 +158,8 @@ test('settings follow worker state while polling preserves a dirty profile name'
   ])
 })
 
-test('site permissions start in the submit gesture, denied requests never reach the worker', async t => {
-  const { api, click, fill, get, patterns, messages } = await mount(t)
+test('site permissions checked in limited mode, denied requests never reach the worker', async t => {
+  const { api, click, fill, get, patterns, messages } = await mount(t,{allowAllSites:false})
   await click('sites')
   await click('fill')
   assert.equal(get('site').value, page.origin)

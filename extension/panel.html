@@ -72,10 +72,16 @@
       <p class="foot">暂停会取消进行中的任务。已在网页上完成的操作无法通过取消任务撤回。</p>
     </section>
     <section id="sitesView" aria-label="站点" hidden>
+      <div class="card">
+        <label class="toggle"><span>允许所有网站</span><input id="allowAllSites" type="checkbox" role="switch" aria-describedby="allSitesInfo" disabled></label>
+        <p id="allSitesInfo">默认开启。AI 可以在后台打开并操作普通 HTTP 和 HTTPS 网页，读取文章配图。你的其他标签仍须单独授权。</p>
+        <p id="sitePolicy"></p>
+      </div>
+      <div id="limitedSites" hidden>
       <form id="siteForm" class="card">
-        <h2>允许后台访问站点</h2>
+        <h2>仅允许指定站点</h2>
         <p>允许 AI 在此站点后台打开、读取和控制新页面，或从这里加载配图。仅读取当前页无需添加站点。</p>
-        <p>站点授权只在本次 Chrome 会话有效，浏览器重启后需重新授权。Chrome 可能保留该站点的扩展权限。</p>
+        <p>此列表只在本次 Chrome 会话有效，浏览器重启后需重新授权。此开关限制 DreamBrowser 的操作，不会更改 Chrome 里的扩展权限。</p>
         <div class="line">
           <label for="site">站点地址</label>
           <button type="button" class="quiet" id="fill" hidden>填入当前站点</button>
@@ -88,6 +94,7 @@
       <ul id="origins" aria-label="已允许的站点"></ul>
       <p id="noOrigins" class="empty">暂无站点授权</p>
       <p class="foot">移除站点会撤销关联网页的授权，并取消所有进行中的任务。</p>
+      </div>
     </section>
     <section id="settingsView" aria-label="设置" hidden>
       <h2>权限设置</h2>

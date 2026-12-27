@@ -1,4 +1,4 @@
-import { BrowserError, type Grant } from '../shared/types.js';
+import { BrowserError, type Grant, type SiteScope } from '../shared/types.js';
 
 const LOAD_TIMEOUT = 25_000;
 const HISTORY_LIMIT = 20;
@@ -23,9 +23,9 @@ async function chromeCall<T>(call: () => Promise<T>, code: string, message: stri
   try { return await call(); } catch { throw new BrowserError(code, message); }
 }
 
-async function destination(raw: string, allowedOrigins: string[]): Promise<URL> {
+async function destination(raw: string, allowedOrigins: SiteScope): Promise<URL> {
   const url = parsePageURL(raw);
-  if (!Array.isArray(allowedOrigins) || !allowedOrigins.includes(url.origin)) throw denied();
+  if (allowedOrigins !== 'all' && (!Array.isArray(allowedOrigins) || !allowedOrigins.includes(url.origin))) throw denied();
   const granted = await chromeCall(() => chrome.permissions.contains({
     origins: [`${url.protocol}//${url.hostname}/*`],
   }), 'PERMISSION_DENIED', '无法确认网站访问权限。');
@@ -169,7 +169,7 @@ async function groupTab(tabId: number, windowId: number) {
   return { id: await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } }), created: true };
 }
 
-export async function openTab(raw: string, allowedOrigins: string[], signal?: AbortSignal): Promise<Grant> {
+export async function openTab(raw: string, allowedOrigins: SiteScope, signal?: AbortSignal): Promise<Grant> {
   signal?.throwIfAborted();
   const url = await destination(raw, allowedOrigins);
   const window = await chromeCall(() => chrome.windows.getLastFocused({ windowTypes: ['normal'], populate: false }),
@@ -226,7 +226,7 @@ function historyAfter(grant: Grant, url: string) {
   return url === grant.url ? history : [...history, grant.url].slice(-HISTORY_LIMIT);
 }
 
-async function navigate(grant: Grant, raw: string, allowedOrigins: string[], back: boolean, signal?: AbortSignal) {
+async function navigate(grant: Grant, raw: string, allowedOrigins: SiteScope, back: boolean, signal?: AbortSignal) {
   signal?.throwIfAborted();
   requireOwned(grant);
   const url = await destination(raw, allowedOrigins);
@@ -240,11 +240,11 @@ async function navigate(grant: Grant, raw: string, allowedOrigins: string[], bac
   return { ...grant, ...page, history };
 }
 
-export async function navigateTab(grant: Grant, url: string, allowedOrigins: string[], signal?: AbortSignal): Promise<Grant> {
+export async function navigateTab(grant: Grant, url: string, allowedOrigins: SiteScope, signal?: AbortSignal): Promise<Grant> {
   return navigate(grant, url, allowedOrigins, false, signal);
 }
 
-export async function backTab(grant: Grant, allowedOrigins: string[], signal?: AbortSignal): Promise<Grant> {
+export async function backTab(grant: Grant, allowedOrigins: SiteScope, signal?: AbortSignal): Promise<Grant> {
   signal?.throwIfAborted();
   requireOwned(grant);
   // tabs.goBack cannot preflight the destination and can re-submit forms.

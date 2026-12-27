@@ -34,7 +34,7 @@ type Running = State['tasks'][number] & { controller: AbortController }
 
 export class Session {
   readonly ready: Promise<void>
-  private identity = {profileId: '', label: '', strict: false, paused: false}
+  private identity = {profileId: '', label: '', strict: false, paused: false, allowAllSites: true}
   private allowedOrigins: string[] = []
   private allowExport = false
   private grants = new Map<string, Grant>()
@@ -52,7 +52,10 @@ export class Session {
   private async restore() {
     await chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
     const {identity} = await chrome.storage.local.get('identity')
-    if (identity) this.identity = identity as typeof this.identity
+    if (identity) {
+      // Older installations have no site policy. Keep their ID and other settings.
+      this.identity = { ...this.identity, ...identity as typeof this.identity }
+    }
     else {
       this.identity.profileId = crypto.randomUUID()
       this.identity.label = 'Chrome · ' + this.identity.profileId.slice(0, 6)
@@ -85,6 +88,10 @@ export class Session {
       recent: this.recent.slice(), lastError: this.lastError,
       tabCount: this.grants.size, originCount: this.allowedOrigins.length
     }
+  }
+
+  private scope() {
+    return this.identity.allowAllSites ? 'all' as const : this.allowedOrigins.slice()
   }
 
   private state(): State {
@@ -171,25 +178,30 @@ export class Session {
         return this.save()
       }
       case 'removeOrigin': {
-        const host = pattern(m.origin)
+        pattern(m.origin)
         if (!this.allowedOrigins.includes(m.origin)) return
         this.stopAll()
         this.allowedOrigins = this.allowedOrigins.filter(o => o !== m.origin)
         for (const g of this.grants.values()) if (g.origin === m.origin) this.forget(g.id)
         await this.save()
-        if (!this.allowedOrigins.some(o => pattern(o) === host) &&
-            await chrome.permissions.contains({origins: [host]})) {
-          await chrome.permissions.remove({origins: [host]}).catch(() => false)
-        }
         return
       }
       case 'settings': {
-        for (const key of ['strict','allowExport','paused']) {
+        for (const key of ['strict','allowExport','paused','allowAllSites']) {
           if (key in m && typeof m[key] !== 'boolean') throw invalid()
         }
         if ('label' in m && (typeof m.label !== 'string' || !m.label.trim() || m.label.length > 40 ||
             /[\x00-\x1f\x7f-\x9f]/.test(m.label))) throw invalid()
-        if (m.paused || m.strict || m.allowExport === false) this.stopAll()
+        if (m.paused || m.strict || m.allowExport === false || m.allowAllSites === false) this.stopAll()
+        if ('allowAllSites' in m) {
+          this.identity.allowAllSites = m.allowAllSites
+          if (!m.allowAllSites) {
+            // Do not close or navigate open pages when the scope shrinks.
+            for (const g of this.grants.values()) {
+              if (g.owned && !this.allowedOrigins.includes(g.origin)) this.forget(g.id)
+            }
+          }
+        }
         const changed = m.label !== undefined && m.label.trim() !== this.identity.label
         if (changed) this.identity.label = m.label.trim()
         if ('strict' in m) this.identity.strict = m.strict
@@ -275,7 +287,7 @@ export class Session {
     if (tool === 'browser_open') {
       if (this.grants.size + [...this.running.values()].filter(t => !t.tab).length > 64)
         throw new BrowserError('TAB_LIMIT', '请先撤销部分授权。')
-      const opened = await openTab(args.url, this.allowedOrigins.slice(), signal)
+      const opened = await openTab(args.url, this.scope(), signal)
       signal.throwIfAborted()
       return this.remember(opened)
     }
@@ -292,14 +304,14 @@ export class Session {
       return { closed: true }
     }
     if (tool === 'browser_navigate' || tool === 'browser_back') {
-      const next = tool === 'browser_back' ? await backTab(g, this.allowedOrigins, signal)
-        : await navigateTab(g, args.url, this.allowedOrigins, signal)
+      const next = tool === 'browser_back' ? await backTab(g, this.scope(), signal)
+        : await navigateTab(g, args.url, this.scope(), signal)
       signal.throwIfAborted()
       if (this.grants.get(g.id) !== g) throw denied()
       return this.remember(next)
     }
     const reader = tool === 'browser_view_image' ? 'browser_image' : tool
-    const result = extraction.has(reader) ? await extract(reader, g, args, signal, this.allowedOrigins.slice())
+    const result = extraction.has(reader) ? await extract(reader, g, args, signal, this.scope())
       : await action(tool, g, args, signal)
     signal.throwIfAborted()
     if (tool === 'browser_click' && g.owned) {

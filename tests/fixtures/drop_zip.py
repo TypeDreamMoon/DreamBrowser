@@ -27,7 +27,8 @@ window.move(1120, 100)
 source = Gtk.EventBox()
 source.add(Gtk.Label(label=archive.name))
 source.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
-                       [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+                       [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
+                       Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK)
 
 def provide_zip(widget, context, data, info, timestamp):
     print("File URI requested by native drop target")
@@ -57,13 +58,15 @@ def drag():
     x, y = window.get_position()
     print("File source", x, y)
     snapshot("before")
-    mouse = subprocess.Popen([
-        "xdotool", "mousemove", str(x + 90), str(y + 60), "sleep", "0.2", "mousedown", "1",
-        "sleep", "0.2", "mousemove", str(x + 50), str(y + 80), "sleep", "0.3",
-        "mousemove", "850", "290", "sleep", "0.4", "mousemove", "630", "340",
-        "sleep", "0.5", "mousemove", "450", "420", "sleep", "0.5",
-        "mouseup", "1", "sleep", "2",
-    ])
+    # Cross the window edge with continuous dragover events. A single large
+    # jump may only trigger the drop overlay before the button is released.
+    sx, sy = x + 90, y + 60
+    steps = ["xdotool","mousemove",str(sx),str(sy),"sleep","0.2","mousedown","1","sleep","0.2"]
+    for i in range(1, 49):
+        px = sx + (500 - sx) * i // 48
+        py = sy + (450 - sy) * i // 48
+        steps.extend(["mousemove", str(px), str(py), "sleep", "0.042"])
+    mouse = subprocess.Popen(steps + ["sleep", "0.15", "mouseup", "1", "sleep", "2"])
     GLib.timeout_add(1600, snapshot, "over")
     GLib.timeout_add(100, finished)
     return False

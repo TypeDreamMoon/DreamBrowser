@@ -160,8 +160,11 @@ async function launchIsolated(extension:string, run:string, executablePath:strin
       await manager.evaluate(()=>{
         const trace:string[]=[]
         Object.assign(globalThis,{dragTrace:trace})
-        for (const name of ['dragenter','drop','extension-drag-started','drag-and-drop-load-error'])
-          document.addEventListener(name,()=>trace.push(name),true)
+        for (const name of ['dragenter','dragover','dragleave','drop','extension-drag-started','drag-and-drop-load-error'])
+          document.addEventListener(name,e=>{
+            const state = name + ':' + e.defaultPrevented
+            if (trace.at(-1) !== state) trace.push(state)
+          })
       })
       const drag=await promisify(execFile)('/usr/bin/python3',['tests/fixtures/drop_zip.py',zip],{timeout:20_000})
       console.log(drag.stdout,drag.stderr)

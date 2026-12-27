@@ -1,6 +1,6 @@
 # DreamBrowser
 
-Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio 服务。适合在自己的 Chrome 登录状态中授权 AI 阅读和操作后台网页。默认关闭严格模式。用户桌面输入和自动激活标签不在工具集合中。
+Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio 服务。适合在自己的 Chrome 登录状态中授权 AI 阅读和操作后台网页。0.5.0 默认允许打开普通 HTTP 和 HTTPS 网站，默认关闭严格模式。可在「站点」关闭「允许所有网站」，按个人资料恢复指定站点模式。用户桌面输入和自动激活标签不在工具集合中。
 
 - [用户指南与安装](docs/使用指南.md)
 - [本地验收记录](docs/验收.md)
@@ -56,7 +56,7 @@ if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
 & .\scripts\Stage-Windows.ps1 -Destination 'D:\LocalApps\DreamBrowser'
 ```
 
-打包脚本只接受尚不存在的目录，按白名单复制正式产物。由用户决定是否注册。注册后可以运行真实 Chrome 到 MCP 的测试。测试只对本地环回夹具做页面授权。
+打包脚本只接受尚不存在的目录，按白名单复制正式产物。由用户决定是否注册。注册后可以运行真实 Chrome 到 MCP 的测试。两个独立的测试资料加载原样的正式扩展，网页操作只使用本机环回样例。
 
 ```powershell
 & .\tests\Measure-Foreground.ps1 -Test registered -Bundle 'D:\LocalApps\DreamBrowser'

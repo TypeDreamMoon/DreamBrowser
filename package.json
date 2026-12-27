@@ -1,0 +1,32 @@
+{
+  "name": "dreambrowser",
+  "private": true,
+  "version": "0.4.0",
+  "description": "Windows Chrome extension and local MCP server for scoped background browsing",
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:test": "node scripts/build.mjs --test",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "e2e": "node --import tsx tests/e2e.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.26.0",
+    "zod": "^3.25.76",
+    "mdast-util-from-markdown": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.27.0",
+    "jsdom": "^26.1.0",
+    "playwright-core": "^1.59.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  }
+}

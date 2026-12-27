@@ -1,0 +1,12 @@
+node_modules/
+bin/
+obj/
+dist/
+.tmp/
+*.log
+*.user
+*.pfx
+*.pem
+.env*
+Plan/
+Idea/

@@ -1,0 +1,38 @@
+export type Args = Record<string, any>
+export type Result = Record<string, any>
+export type Dispatch = (tool: string, args: Args, signal: AbortSignal) => Promise<Result>
+
+export interface Grant {
+  id: string
+  tabId: number
+  windowId: number
+  documentId: string
+  origin: string
+  url: string
+  title: string
+  mode: 'read' | 'control'
+  owned: boolean
+  groupId?: number
+  history?: string[]
+}
+
+export interface State {
+  connected: boolean
+  profileId: string
+  label: string
+  strict: boolean
+  allowExport: boolean
+  paused: boolean
+  allowedOrigins: string[]
+  grants: Grant[]
+  tasks: Array<{ taskId: string, tool: string, tab?: string, startedAt: number }>
+  recent: Array<{ tool: string, ok: boolean, code?: string, at: number }>
+  lastError?: string
+}
+
+export class BrowserError extends Error {
+  constructor(public code: string, message: string) {
+    super(message)
+    this.name = 'BrowserError'
+  }
+}

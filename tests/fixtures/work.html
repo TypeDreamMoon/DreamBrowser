@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>未授权的工作标签</title>
+<h1>未公开的草稿</h1>
+<input id="draft" autofocus aria-label="草稿" value="正在输入的草稿">
+<script>
+  const events = [];
+  window.workEvents = events;
+  for (const name of ["focus", "blur", "pagehide"]) {
+    window.addEventListener(name, () => events.push(name));
+  }
+  document.addEventListener("visibilitychange", () => events.push(document.visibilityState));
+  document.querySelector("#draft").addEventListener("blur", () => events.push("draft-blur"));
+</script>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>背景读取测试文章</title>
+<header>
+  <input type="text" aria-label="色调" placeholder="色调">
+  <select aria-label="画质">
+    <option value="low">低</option>
+    <option value="high">高</option>
+  </select>
+  <button type="button">预览效果</button>
+  <output>尚未预览</output>
+</header>
+<article>
+  <h1>背景读取测试文章</h1>
+  <p>长文开头 MARKER_START。混合文字和代码。</p>
+  <pre><code class="language-hlsl">float3 shade(float3 c) {
+    return c * 0.25;
+}</code></pre>
+  <p>公式 <span class="katex"><math><semantics><mrow><mi>x</mi></mrow>
+    <annotation encoding="application/x-tex">x^2 + y^2</annotation>
+  </semantics></math><span aria-hidden="true">x² + y²</span></span></p>
+  <figure><img src="/figure.png" alt="色块图" width="192" height="96"><figcaption>图一</figcaption></figure>
+  <a href="/second?token=fixture-redaction-probe">下一节</a>
+  <a href="https://example.invalid/" target="_blank">外部链接</a>
+  <p hidden>HIDDEN_FIXTURE_TEXT</p>
+  <section id="body"></section>
+  <figure><img id="lazy" loading="lazy" data-src="/lazy.png" alt="延迟配图" width="192" height="96"></figure>
+  <p>末段 MARKER_END。</p>
+</article>
+<script>
+  const section = document.querySelector("#body");
+  for (let n = 0; n < 520; n++) {
+    const p = document.createElement("p");
+    p.textContent = "paragraph-" + String(n).padStart(4, "0") + " " + "此处说明光照、色调和阴影的计算方式。".repeat(5);
+    section.append(p);
+  }
+  const lazy = document.querySelector("#lazy");
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) {
+      lazy.src = lazy.dataset.src;
+      observer.disconnect();
+    }
+  });
+  observer.observe(lazy);
+  document.querySelector("button").addEventListener("click", () => {
+    const text = document.querySelector("input").value;
+    const quality = document.querySelector("select").value;
+    document.querySelector("output").textContent = "预览 " + text + " " + quality;
+  });
+</script>
+</html>

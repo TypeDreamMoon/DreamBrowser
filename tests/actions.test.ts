@@ -43,7 +43,12 @@ function fixture(t: TestContext, html = '<button>Preview</button>') {
     },
     async sendCommand(target: { tabId: number }, method: string, params: Args) {
       assert.deepEqual(target, { tabId: grant.tabId })
-      assert.deepEqual(params, { format: 'png', fromSurface: true, captureBeyondViewport: false })
+      if (method === 'Page.startScreencast' || method === 'Page.stopScreencast') {
+        calls.push(method)
+        return { data: '' }
+      }
+      assert.deepEqual(params, { format: 'png', fromSurface: true, captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width: 1024, height: 768, scale: 1 } })
       calls.push(method)
       return { data: 'iVBORw0KGgoAAA==' }
     },
@@ -181,7 +186,8 @@ test('reject active or changed tab before attach and recheck after attach', asyn
 test('screenshots are target-only and discarded if the tab changes during capture', async t => {
   const { call, calls, debuggerAPI, tab } = fixture(t)
   assert.deepEqual(await call('screenshot'), { mimeType: 'image/png', data: 'iVBORw0KGgoAAA==' })
-  assert.deepEqual(calls, ['attach', 'screenshot', 'Page.captureScreenshot', 'screenshot', 'detach'])
+  assert.deepEqual(calls, ['attach', 'screenshot', 'Page.startScreencast', 'Page.captureScreenshot',
+    'Page.stopScreencast', 'screenshot', 'detach'])
   const capture = debuggerAPI.sendCommand
   debuggerAPI.sendCommand = async (...args) => { tab.active = true; return capture(...args) }
   await assert.rejects(call('screenshot'), { code: 'ACTIVE_TAB' })

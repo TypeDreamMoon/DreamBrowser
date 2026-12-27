@@ -97,7 +97,9 @@ function inDocument(scope: Scope, task: Task): Result {
     if (innerWidth * innerHeight * devicePixelRatio ** 2 > 20_000_000) {
       return failure('SCREENSHOT_TOO_LARGE', '页面尺寸超出截图限制。')
     }
-    return { ready: true }
+    // Supply an explicit viewport clip. On inactive tabs Chromium may never
+    // submit a compositor frame to an unconstrained surface capture.
+    return { clip: { x: scrollX, y: scrollY, width: innerWidth, height: innerHeight, scale: 1 } }
   }
   if (task.op === 'scroll') {
     const before = window.scrollY
@@ -353,9 +355,7 @@ async function control(grant: Grant, task: Task, signal: AbortSignal): Promise<R
 
     // Page.captureScreenshot targets this tab. Never use captureVisibleTab, which
     // would read the user's current work. Discard bytes if the page changed.
-    const capture = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', {
-      format: 'png', fromSurface: true, captureBeyondViewport: false,
-    })
+    const capture = await captureViewport(tabId, result.clip, signal)
     checkSession(signal, session)
     await execute(grant, task, signal, session)
     const data = capture?.data
@@ -367,6 +367,36 @@ async function control(grant: Grant, task: Task, signal: AbortSignal): Promise<R
   } finally {
     signal.removeEventListener('abort', abort)
     if (sessions.get(tabId) === session) await detach(tabId)
+  }
+}
+
+async function captureViewport(tabId: number, clip: Args, signal: AbortSignal) {
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  let abort: () => void
+  const deadline = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    timeout = setTimeout(() => reject(new BrowserError('SCREENSHOT_TIMEOUT',
+      '后台页面未渲染，截图已超时。未激活标签。')), 6000)
+  })
+  // Ask the target's compositor for frames without bringing it to the front.
+  // No frame listener is installed. Only the bounded viewport PNG is consumed.
+  let started = false
+  try {
+    await Promise.race([chrome.debugger.sendCommand({tabId}, 'Page.startScreencast', {
+      format: 'png', maxWidth: 1, maxHeight: 1, everyNthFrame: 1000,
+    }), deadline])
+    started = true
+    signal.throwIfAborted()
+    return await Promise.race([chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', {
+      format: 'png', fromSurface: true, captureBeyondViewport: true, clip,
+    }), deadline])
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', abort!)
+    if (started && !signal.aborted) {
+      await chrome.debugger.sendCommand({tabId}, 'Page.stopScreencast').catch(() => {})
+    }
   }
 }
 

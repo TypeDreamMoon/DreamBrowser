@@ -48,7 +48,7 @@ function fixture(t: TestContext, html = '<button>Preview</button>') {
         return { data: '' }
       }
       assert.deepEqual(params, { format: 'png', fromSurface: true, captureBeyondViewport: true,
-        clip: { x: 0, y: 0, width: 1024, height: 768, scale: 1 } })
+        clip: { x: 0, y: window.scrollY, width: 1024, height: 768, scale: 1 } })
       calls.push(method)
       return { data: 'iVBORw0KGgoAAA==' }
     },
@@ -116,7 +116,7 @@ test('typing, selection and clicking use DOM events without focusing controls', 
   assert.equal(document.querySelector('input')?.value, '')
   assert.equal(document.querySelector('select')?.value, '')
   assert.deepEqual(await call('scroll', { deltaY: 300 }), { moved: 300, scrollY: 300 })
-  assert.equal(calls.filter(c => c === 'attach').length, calls.filter(c => c === 'detach').length)
+  assert.ok(!calls.includes('attach') && !calls.includes('detach'))
 })
 
 test('references expire on re-snapshot, DOM replacement, changed destination or new grant', async t => {
@@ -175,7 +175,7 @@ test('reject active or changed tab before attach and recheck after attach', asyn
   const attach = debuggerAPI.attach
   debuggerAPI.attach = async target => { await attach(target); tab.active = true }
   await assert.rejects(call('screenshot'), { code: 'ACTIVE_TAB' })
-  assert.deepEqual(calls, ['attach', 'detach'])
+  assert.deepEqual(calls, ['screenshot','attach', 'detach'])
   debuggerAPI.attach = attach
   tab.active = false
   Object.defineProperty(document, 'hidden', { value: false })
@@ -186,12 +186,37 @@ test('reject active or changed tab before attach and recheck after attach', asyn
 test('screenshots are target-only and discarded if the tab changes during capture', async t => {
   const { call, calls, debuggerAPI, tab } = fixture(t)
   assert.deepEqual(await call('screenshot'), { mimeType: 'image/png', data: 'iVBORw0KGgoAAA==' })
-  assert.deepEqual(calls, ['attach', 'screenshot', 'Page.startScreencast', 'Page.captureScreenshot',
-    'Page.stopScreencast', 'screenshot', 'detach'])
+  assert.deepEqual(calls, ['screenshot','attach', 'screenshot', 'Page.startScreencast', 'Page.captureScreenshot',
+    'Page.stopScreencast', 'screenshot'])
   const capture = debuggerAPI.sendCommand
   debuggerAPI.sendCommand = async (...args) => { tab.active = true; return capture(...args) }
   await assert.rejects(call('screenshot'), { code: 'ACTIVE_TAB' })
   assert.equal(calls.at(-1), 'detach')
+})
+
+test('repeated captures share one connection and leave no screencast running', async t => {
+  const {call,calls}=fixture(t)
+  for(let i=0;i<4;i++){
+    await call('screenshot')
+    await call('scroll',{deltaY:20})
+    await call('snapshot')
+  }
+  assert.equal(calls.filter(c=>c==='attach').length,1)
+  assert.equal(calls.filter(c=>c==='detach').length,0)
+  assert.equal(calls.filter(c=>c==='Page.stopScreencast').length,4)
+  await detach(grant.tabId)
+  assert.equal(calls.filter(c=>c==='detach').length,1)
+})
+
+test('failed stream shutdown releases the capture connection', async t => {
+  const {call,calls,debuggerAPI}=fixture(t)
+  const command=debuggerAPI.sendCommand
+  debuggerAPI.sendCommand=async (...args)=>{
+    if(args[1]==='Page.stopScreencast')throw new Error('stream error')
+    return command(...args)
+  }
+  await assert.rejects(call('screenshot'),{code:'BACKGROUND_UNAVAILABLE'})
+  assert.equal(calls.at(-1),'detach')
 })
 
 test('aria-hidden does not conceal sensitive pixels or an embedded document from screenshot guards', async t => {
@@ -210,10 +235,10 @@ test('detach while attaching never performs the requested action or detaches ano
   const attach = debuggerAPI.attach
   debuggerAPI.attach = async target => { await attach(target); void detach(target.tabId) }
   await assert.rejects(call('screenshot'), { code: 'DEBUGGER_DETACHED' })
-  assert.deepEqual(calls, ['attach', 'detach'])
+  assert.deepEqual(calls, ['screenshot','attach', 'detach'])
   debuggerAPI.attach = async () => { throw new Error('Private URL') }
   await assert.rejects(call('screenshot'), (e: any) => e.code === 'DEBUGGER_UNAVAILABLE' && !e.message.includes('Private'))
-  assert.deepEqual(calls, ['attach', 'detach'])
+  assert.deepEqual(calls, ['screenshot','attach', 'detach','screenshot'])
 })
 
 test('wait cancels or times out even if an injection never returns', async t => {

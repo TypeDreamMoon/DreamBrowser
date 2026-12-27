@@ -239,8 +239,10 @@ function inDocument(scope: Scope, task: Task): Result {
 }
 
 type Session = {
+  grantId: string
   connected: Promise<void>
   closed: boolean
+  detached: boolean
   closing?: Promise<void>
   onDetach: (source: chrome.debugger.Debuggee) => void
 }
@@ -253,13 +255,47 @@ export async function detach(tabId: number): Promise<void> {
   if (!session) return
   session.closed = true
   session.closing ??= session.connected
-    .then(() => chrome.debugger.detach({ tabId }))
+    .then(() => session.detached ? undefined : chrome.debugger.detach({ tabId }))
     .catch(() => { /* Attach failed or the target already disconnected. */ })
     .finally(() => {
       chrome.debugger.onDetach.removeListener(session.onDetach)
-      sessions.delete(tabId)
+      if (sessions.get(tabId) === session) sessions.delete(tabId)
     })
   await session.closing
+}
+
+export async function detachAll() {
+  await Promise.all([...sessions.keys()].map(detach))
+}
+
+export function screenshotSessions() {
+  return [...sessions.values()].filter(session => !session.closed).length
+}
+
+function acquire(grant: Grant): Session {
+  const { tabId } = grant
+  const held = sessions.get(tabId)
+  if (held) {
+    if (held.closed || held.grantId !== grant.id) throw new BrowserError('TAB_BUSY','上一个截图连接尚未释放。')
+    return held
+  }
+  if (!chrome.debugger?.attach) throw new BrowserError('DEBUGGER_UNAVAILABLE', '无法使用后台调试通道。')
+  const session: Session = {
+    grantId: grant.id,
+    connected: chrome.debugger.attach({tabId}, '1.3'),
+    closed:false,
+    detached:false,
+    onDetach: source => {
+      if (source.tabId !== tabId) return
+      session.detached = true
+      session.closed = true
+      chrome.debugger.onDetach.removeListener(session.onDetach)
+      if (sessions.get(tabId) === session) sessions.delete(tabId)
+    },
+  }
+  sessions.set(tabId,session)
+  chrome.debugger.onDetach.addListener(session.onDetach)
+  return session
 }
 
 function checkSession(signal: AbortSignal, session?: Session) {
@@ -339,24 +375,22 @@ async function control(grant: Grant, task: Task, signal: AbortSignal): Promise<R
   const { tabId } = grant
   await background(grant)
   signal.throwIfAborted()
-  if (sessions.has(tabId)) throw new BrowserError('TAB_BUSY', '此标签仍有操作正在进行。')
-  if (!chrome.debugger?.attach) throw new BrowserError('DEBUGGER_UNAVAILABLE', '无法使用后台调试通道。')
-  const session: Session = {
-    connected: chrome.debugger.attach({ tabId }, '1.3'),
-    closed: false,
-    onDetach: source => { if (source.tabId === tabId) session.closed = true },
-  }
-  sessions.set(tabId, session)
-  chrome.debugger.onDetach.addListener(session.onDetach)
+  // DOM interaction needs only the already authorized isolated world. Check
+  // screenshot eligibility before attaching so a refused request shows no banner.
+  if (task.op !== 'screenshot') return execute(grant,task,signal)
+  try { await execute(grant,task,signal) }
+  catch (error) { await detach(tabId); throw error }
+  signal.throwIfAborted()
+  const session = acquire(grant)
   const abort = () => { if (sessions.get(tabId) === session) void detach(tabId) }
   signal.addEventListener('abort', abort, { once: true })
+  let completed = false
   try {
     try { await session.connected } catch {
       throw new BrowserError('DEBUGGER_UNAVAILABLE', '无法连接后台调试通道，请检查权限或其他调试器占用情况。')
     }
     checkSession(signal, session)
     const result = await execute(grant, task, signal, session)
-    if (task.op !== 'screenshot') return result
 
     // Page.captureScreenshot targets this tab. Never use captureVisibleTab, which
     // would read the user's current work. Discard bytes if the page changed.
@@ -368,10 +402,13 @@ async function control(grant: Grant, task: Task, signal: AbortSignal): Promise<R
       throw new BrowserError('SCREENSHOT_FAILED', '后台未返回有效的 PNG 截图。')
     }
     if (data.length >= 9_000_000) throw new BrowserError('SCREENSHOT_TOO_LARGE', '截图超过传输上限。')
+    completed = true
     return { mimeType: 'image/png', data }
   } finally {
     signal.removeEventListener('abort', abort)
-    if (sessions.get(tabId) === session) await detach(tabId)
+    // Only keep an approved, successful capture connection. The screencast
+    // itself stops after each request, no frames are read while idle.
+    if (!completed && sessions.get(tabId) === session) await detach(tabId)
   }
 }
 
@@ -400,7 +437,8 @@ async function captureViewport(tabId: number, clip: Args, signal: AbortSignal) {
     clearTimeout(timeout)
     signal.removeEventListener('abort', abort!)
     if (started && !signal.aborted) {
-      await chrome.debugger.sendCommand({tabId}, 'Page.stopScreencast').catch(() => {})
+      // If stopping fails, release the debugger rather than leave capture running.
+      await chrome.debugger.sendCommand({tabId}, 'Page.stopScreencast')
     }
   }
 }

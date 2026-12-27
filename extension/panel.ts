@@ -209,7 +209,10 @@ export function startPanel(doc: Document, api: PanelApi) {
     el('sitePolicy').textContent = !s ? '' : s.allowAllSites
       ? '关闭会取消当前任务，收回不在允许列表内的工具页面授权，并保留标签。'
       : '仅允许下方列表中的站点。此开关按个人资料保存。'
-    for (const key of ['strict', 'allowExport', 'allowAllSites', 'showPointer'] as const) {
+    el('captureStatus').textContent = !s ? '' : !s.allowScreenshots ? '已关闭。需要截图时请手动开启。'
+      : s.screenshotSessions ? '正在保持 ' + s.screenshotSessions + ' 个标签的截图连接。关闭此开关即可断开。'
+      : s.paused || s.strict ? '当前已暂停后台截图。' : '当前没有调试连接。'
+    for (const key of ['strict', 'allowExport', 'allowAllSites', 'showPointer', 'allowScreenshots'] as const) {
       input(key).checked = !!s?.[key]
       input(key).disabled = busy || !s
     }
@@ -290,7 +293,7 @@ export function startPanel(doc: Document, api: PanelApi) {
   button('accept').onclick = () => grant('control')
   button('reconnect').onclick = () => run(() => send('reconnect'))
   button('pause').onclick = () => run(() => send('settings', { paused: !state?.paused }))
-  for (const key of ['strict', 'allowExport', 'allowAllSites', 'showPointer']) {
+  for (const key of ['strict', 'allowExport', 'allowAllSites', 'showPointer', 'allowScreenshots']) {
     input(key).onchange = () => {
       const checked = input(key).checked
       run(() => send('settings', { [key]: checked }))

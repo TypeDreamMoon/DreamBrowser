@@ -2,6 +2,9 @@ import { Session, safeError } from './session.js'
 
 export function bootstrap() {
   const session = new Session()
+  chrome.debugger.onDetach.addListener((_target, reason) => {
+    if (reason === 'canceled_by_user') void session.disableScreenshots()
+  })
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('panel.html') || m?.type !== 'ui')
       return false

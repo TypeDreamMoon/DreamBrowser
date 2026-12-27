@@ -101,6 +101,9 @@
       <div class="card">
         <label class="toggle"><span>显示 AI 指针</span><input type="checkbox" role="switch" id="showPointer" aria-describedby="pointerInfo" disabled></label>
         <p id="pointerInfo">在操作的网页上标记 AI 的位置，不会移动系统鼠标。DreamBrowser 截图时自动隐藏。</p>
+        <label class="toggle"><span>允许后台截图</span><input type="checkbox" role="switch" id="allowScreenshots" aria-describedby="captureInfo captureStatus" disabled></label>
+        <p id="captureInfo">首次截图时 Chrome 会显示调试提示，后续截图复用连接。关闭后不再连接调试器，阅读、点击、输入和滚动仍可用。</p>
+        <p id="captureStatus"></p>
         <label class="toggle"><span>严格模式</span><input type="checkbox" role="switch" id="strict" aria-describedby="strictInfo" disabled></label>
         <p id="strictInfo">开启后仅允许读取，禁止控制、截图、打开、跳转或关闭页面。关闭后会恢复已有的控制授权。</p>
         <label class="toggle"><span>允许导出到本机</span><input type="checkbox" role="switch" id="allowExport" aria-describedby="exportInfo" disabled></label>

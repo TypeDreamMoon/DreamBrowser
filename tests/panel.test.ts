@@ -18,7 +18,8 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
   const doc = dom.window.document
   const state: State = {
     connected: true, profileId: 'profile-id', label: '研究', paused: false, strict: false,
-    allowExport: false, allowAllSites: true, showPointer:true, allowedOrigins: [], grants: [], tasks: [], recent: [], ...initial,
+    allowExport: false, allowAllSites: true, showPointer:true, allowScreenshots:true, screenshotSessions:0,
+    allowedOrigins: [], grants: [], tasks: [], recent: [], ...initial,
   }
   const active = { id: page.tabId, url: page.url + '?private=test', title: page.title, status: 'complete' as const, incognito: false }
   const messages: Parameters<PanelApi['send']>[0][] = []
@@ -149,6 +150,16 @@ test('AI pointer is on by default and can be disabled independently of access', 
   assert.deepEqual(messages, [{type:'ui', action:'settings', showPointer:false}])
   assert.equal(get('showPointer').checked, false)
   assert.ok(!state.strict && state.allowAllSites && !state.allowExport)
+})
+
+test('panel can opt out of debugging without disabling ordinary actions', async t => {
+  const {get, click, messages, state} = await mount(t,{screenshotSessions:2})
+  await click('settings')
+  assert.match(get('captureStatus').textContent!,/2 个标签/)
+  await click('allowScreenshots')
+  assert.deepEqual(messages,[{type:'ui',action:'settings',allowScreenshots:false}])
+  assert.match(get('captureStatus').textContent!,/已关闭/)
+  assert.ok(!state.strict && state.showPointer)
 })
 
 test('settings follow worker state while polling preserves a dirty profile name', async t => {

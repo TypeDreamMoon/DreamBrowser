@@ -24,6 +24,8 @@ export interface State {
   strict: boolean
   allowAllSites: boolean
   showPointer: boolean
+  allowScreenshots: boolean
+  screenshotSessions: number
   allowExport: boolean
   paused: boolean
   allowedOrigins: string[]

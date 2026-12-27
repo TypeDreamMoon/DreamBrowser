@@ -1,5 +1,6 @@
 import { type Args } from '../shared/types.js'
 import { Session, safeError } from './session.js'
+import { detachAll } from './actions.js'
 
 type Send = (message: Args) => void
 
@@ -34,6 +35,7 @@ export function bridge(session: Session, send: Send) {
       open = false
       session.connected = false
       session.stopAll()
+      void detachAll()
       void session.clearPointers()
     }
   }

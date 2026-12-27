@@ -1,5 +1,5 @@
 import { BrowserError, type Args, type Grant, type Result, type State } from '../shared/types.js'
-import { action, detach } from './actions.js'
+import { action, detach, detachAll, screenshotSessions } from './actions.js'
 import { extract } from './extract.js'
 import { removePointer, showPointer, withoutPointer, type Point } from './pointer.js'
 import { backTab, closeTab, grantTab, navigateTab, openTab, parsePageURL, refreshOwned, verifyTab } from './tabs.js'
@@ -35,7 +35,7 @@ type Running = State['tasks'][number] & { controller: AbortController }
 
 export class Session {
   readonly ready: Promise<void>
-  private identity = {profileId: '', label: '', strict: false, paused: false, allowAllSites: true, showPointer: true}
+  private identity = {profileId: '', label: '', strict: false, paused: false, allowAllSites: true, showPointer: true, allowScreenshots: true}
   private allowedOrigins: string[] = []
   private allowExport = false
   private grants = new Map<string, Grant>()
@@ -87,7 +87,7 @@ export class Session {
       connected: this.connected, ...this.identity, allowExport: this.allowExport,
       tasks: [...this.running.values()].map(({controller, ...info}) => info),
       recent: this.recent.slice(), lastError: this.lastError,
-      tabCount: this.grants.size, originCount: this.allowedOrigins.length
+      tabCount: this.grants.size, originCount: this.allowedOrigins.length, screenshotSessions:screenshotSessions()
     }
   }
 
@@ -112,6 +112,15 @@ export class Session {
 
   async clearPointers() {
     await Promise.all([...this.grants.values()].map(g => removePointer(g)))
+  }
+
+  async disableScreenshots() {
+    // Honor Chrome's Cancel immediately, including requests already in flight.
+    this.identity.allowScreenshots = false
+    for (const task of this.running.values()) {
+      if (task.tool === 'browser_screenshot') this.cancel(task.taskId)
+    }
+    await this.ui({type:'ui',action:'settings',allowScreenshots:false})
   }
 
   private shouldDraw(g: Grant) {
@@ -149,6 +158,10 @@ export class Session {
 
   async permissionRemoved() {
     await this.ready
+    for (const task of this.running.values()) {
+      if (task.tool === 'browser_screenshot') this.cancel(task.taskId)
+    }
+    await detachAll()
     for (const origin of this.allowedOrigins.slice()) {
       if (!await chrome.permissions.contains({origins:[pattern(origin)]})) {
         await this.ui({ type: 'ui', action: 'removeOrigin', origin })
@@ -203,7 +216,7 @@ export class Session {
         return
       }
       case 'settings': {
-        for (const key of ['strict','allowExport','paused','allowAllSites','showPointer']) {
+        for (const key of ['strict','allowExport','paused','allowAllSites','showPointer','allowScreenshots']) {
           if (key in m && typeof m[key] !== 'boolean') throw invalid()
         }
         if ('label' in m && (typeof m.label !== 'string' || !m.label.trim() || m.label.length > 40 ||
@@ -223,6 +236,13 @@ export class Session {
         if ('strict' in m) this.identity.strict = m.strict
         if ('paused' in m) this.identity.paused = m.paused
         if ('showPointer' in m) this.identity.showPointer = m.showPointer
+        if ('allowScreenshots' in m) this.identity.allowScreenshots = m.allowScreenshots
+        if (m.allowScreenshots === false || m.paused || m.strict) {
+          for (const task of this.running.values()) {
+            if (task.tool === 'browser_screenshot') this.cancel(task.taskId)
+          }
+          await detachAll()
+        }
         if (m.showPointer === false || m.paused) await this.clearPointers()
         if ('allowExport' in m) this.allowExport = m.allowExport
         await chrome.storage.local.set({identity: this.identity})
@@ -255,6 +275,7 @@ export class Session {
         if (this.grants.get(g.id) === g) {
           this.grants.delete(g.id)
           void removePointer(g)
+          void detach(g.tabId)
           await this.save()
         }
       }
@@ -271,6 +292,8 @@ export class Session {
     if (tool === 'browser_tabs') return {tabs: [...this.grants.values()].map(visible)}
     if (!read.has(tool) && !control.has(tool)) throw new BrowserError('UNKNOWN_TOOL','未知的浏览器操作。')
     if (control.has(tool) && this.identity.strict) throw new BrowserError('STRICT_MODE', '严格模式下仅允许读取。')
+    if (tool === 'browser_screenshot' && !this.identity.allowScreenshots)
+      throw new BrowserError('SCREENSHOTS_DISABLED', '后台截图已关闭。可在 DreamBrowser 设置中重新开启。')
     if (['browser_export_check','browser_image'].includes(tool) && !this.allowExport)
       throw new BrowserError('EXPORT_DENIED', '请在侧边栏开启本次会话的本地导出。')
     const tab = tool === 'browser_open' ? undefined : args.tab
@@ -290,6 +313,10 @@ export class Session {
       controller.signal.throwIfAborted()
       return result
     } catch (error) {
+      if (tab && ['browser_click','browser_navigate','browser_back'].includes(tool)) {
+        const target = this.grants.get(tab)
+        if (target && screenshotSessions()) await verifyTab(target).catch(() => detach(target.tabId))
+      }
       const e = controller.signal.aborted ? cancelled() : error
       code = safeError(e).code
       throw e

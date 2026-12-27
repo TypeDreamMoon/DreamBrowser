@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
 import { startNative } from '../extension/bridge.js'
+import { bootstrap } from '../extension/bootstrap.js'
 import { Session } from '../extension/session.js'
 import type { Args } from '../shared/types.js'
 
@@ -23,6 +24,31 @@ function port() {
   const sent:Args[] = []
   return {sent,onMessage:event<Args>(),onDisconnect:event<void>(),postMessage:(m:Args)=>sent.push(m),disconnect:()=>{}}
 }
+
+test('Chrome Cancel opts out of future captures, closing a target leaves the preference alone', async t => {
+  const original = globalThis.chrome
+  t.after(() => { Object.assign(globalThis, {chrome:original}) })
+  let notify!: (target:{tabId:number}, reason:string) => void
+  const local=storage()
+  const store=storage()
+  Object.assign(globalThis, {chrome:{
+    storage:{local,session:store},
+    debugger:{onDetach:{addListener:(listener:typeof notify)=>{notify=listener}}},
+    tabs:{onRemoved:event<number>(),onReplaced:event<number>(),onUpdated:event<number>()},
+    sidePanel:{setPanelBehavior:async()=>{}},permissions:{onRemoved:event<void>()},runtime:{onMessage:event<void>()}
+  }})
+  const session=bootstrap()
+  await session.ready
+  notify({tabId:7},'target_closed')
+  assert.equal((await session.ui({type:'ui',action:'state'})).allowScreenshots,true)
+  notify({tabId:7},'canceled_by_user')
+  assert.equal((await session.ui({type:'ui',action:'state'})).allowScreenshots,false)
+  const restarted = new Session()
+  assert.equal((await restarted.ui({type:'ui',action:'state'})).allowScreenshots,false)
+  await assert.rejects(restarted.dispatch('browser_screenshot',{tab:'unused'},new AbortController().signal),
+    {code:'SCREENSHOTS_DISABLED'})
+  assert.equal((await restarted.ui({type:'ui',action:'settings',allowScreenshots:true})).allowScreenshots,true)
+})
 
 test('native handshake, stale messages, backoff and session/local lifetimes', async t => {
   const ports: Array<ReturnType<typeof port>> = []

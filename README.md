@@ -1,6 +1,6 @@
 # DreamBrowser
 
-Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio 服务。适合在自己的 Chrome 登录状态中授权 AI 阅读和操作后台网页。0.5.0 默认允许打开普通 HTTP 和 HTTPS 网站，默认关闭严格模式。可在「站点」关闭「允许所有网站」，按个人资料恢复指定站点模式。用户桌面输入和自动激活标签不在工具集合中。
+Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio 服务。适合在自己的 Chrome 登录状态中授权 AI 阅读和操作后台网页。默认允许打开普通 HTTP 和 HTTPS 网站，默认关闭严格模式。可在「站点」关闭「允许所有网站」，按个人资料恢复指定站点模式。用户桌面输入和自动激活标签不在工具集合中。
 
 - [用户指南与安装](docs/使用指南.md)
 - [本地验收记录](docs/验收.md)
@@ -8,6 +8,12 @@ Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio �
 以下界面预览使用模拟任务和示例站点，不反映当前连接状态。
 
 <img src="docs/preview/pages-360.png" width="300" alt="当前网页与授权管理"> <img src="docs/preview/settings-320.png" width="267" alt="深色模式下的权限设置">
+
+## AI 指针
+
+0.6.0 在工具操作过的页面上默认显示一个带 AI 标记的独立指针。设置按个人资料保留。显示完全在网页内完成，指针不接收点击、不抢焦点、不进入文章和元素快照。DreamBrowser 截图时先在目标文档中隐藏覆盖层，核验隐藏成功后才开始截取，结束后再恢复。系统截屏和第三方录屏没有此保证。
+
+运行 `npm run pointer` 可在独立 Chrome for Testing 中逐像素比较同一页面的页面参考图、工具截图和关掉指针的基准图。设置 `DREAMBROWSER_PREVIEW=1` 可保留本地测试页的两张对比图。
 
 ## 数据流
 

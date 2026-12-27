@@ -157,7 +157,24 @@ async function launchIsolated(extension:string, run:string, executablePath:strin
         .querySelector('extensions-toolbar')!.shadowRoot!.querySelector<HTMLInputElement>('#devMode')!.checked)) {
         throw Error('Developer mode unavailable in test profile')
       }
-      await promisify(execFile)('/usr/bin/python3',['tests/fixtures/drop_zip.py',zip],{timeout:20_000})
+      await manager.evaluate(()=>{
+        const trace:string[]=[]
+        Object.assign(globalThis,{dragTrace:trace})
+        for (const name of ['dragenter','drop','extension-drag-started','drag-and-drop-load-error'])
+          document.addEventListener(name,()=>trace.push(name),true)
+      })
+      const drag=await promisify(execFile)('/usr/bin/python3',['tests/fixtures/drop_zip.py',zip],{timeout:20_000})
+      console.log(drag.stdout,drag.stderr)
+      const details = await manager.evaluate(()=>({
+        events:(globalThis as any).dragTrace,
+        ids:Array.from(document.querySelector('extensions-manager')?.shadowRoot
+          ?.querySelector('extensions-item-list')?.shadowRoot?.querySelectorAll('extensions-item')??[],el=>el.id)
+      }))
+      console.log('Extensions manager',details)
+      if (details.ids.includes('emdbboikiimgggfpbbcmdmboaedoamgb')) {
+        // A lazy worker may not run until the first panel message.
+        await command('Target.createTarget',{url:'chrome-extension://emdbboikiimgggfpbbcmdmboaedoamgb/panel.html'})
+      }
     }
     for (let i = 0; i < 150; i++) {
       const target = (await targets()).find(t => t.type === 'service_worker' &&

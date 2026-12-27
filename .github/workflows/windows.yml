@@ -127,9 +127,17 @@ jobs:
       - name: Drag the downloaded Chrome ZIP into the extensions manager on an isolated X display
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends xvfb xauth xdotool python3-gi gir1.2-gtk-3.0
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth xdotool openbox python3-gi gir1.2-gtk-3.0
           npm ci --ignore-scripts --no-fund --no-audit
-          xvfb-run -a -s "-screen 0 1440x960x24" node --import tsx tests/chrome-zip.ts
+          xvfb-run -a -s "-screen 0 1440x960x24" sh -c 'openbox >/dev/null 2>&1 & exec node --import tsx tests/chrome-zip.ts'
+      - name: Save isolated browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Chrome-ZIP-diagnostics
+          path: ${{ runner.temp }}/drag-*.png
+          retention-days: 1
+          if-no-files-found: ignore
 
   release:
     name: Publish version tag

@@ -80,7 +80,7 @@ internal static class Wire
             or "browser_click" or "browser_type" or "browser_select" or "browser_scroll"
             or "browser_screenshot" or "browser_wait" or "browser_read" or "browser_find"
             or "browser_links" or "browser_images" or "browser_image" or "browser_export_check"
-            or "browser_cancel";
+            or "browser_view_image" or "browser_cancel";
     }
 
     public static bool IsResponse(JsonElement msg)

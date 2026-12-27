@@ -111,7 +111,7 @@ async function writeArchive(parent: string, kind: string, files: Payload, signal
   }
 }
 
-function decodeImage({ data, mimeType }: Result) {
+export function decodeImage({ data, mimeType }: Result) {
   const invalid = () => new BrowserError('IMAGE_INVALID', '图片数据无效或格式不受支持。')
   if (typeof data !== 'string' || data.length > Math.ceil(maxImage / 3) * 4) throw invalid()
   const bytes = Buffer.from(data, 'base64')

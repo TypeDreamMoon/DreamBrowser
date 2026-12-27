@@ -6,7 +6,7 @@ import {
 import { z } from 'zod/v4';
 import pkg from '../package.json' with { type: 'json' };
 import { BrowserError, type Args, type Dispatch, type Result } from '../shared/types.js';
-import { isValidFolder } from './archive.js';
+import { decodeImage, isValidFolder } from './archive.js';
 
 export interface Backend {
   profiles: typeof import('./client.js').profiles;
@@ -79,7 +79,10 @@ define('browser_read', '分段读取已加载的 Markdown 正文、代码、公�
 }, 'read');
 define('browser_find', '在正文中查找字面文本，忽略大小写，最多返回 100 个匹配的上下文和 browser_read 游标。', { ...page, text }, 'read');
 define('browser_links', '列出授权页面中的链接，不跟随链接。', page, 'read');
-define('browser_images', '列出授权页面的配图及其引用，供 browser_save_image 使用。', page, 'read');
+define('browser_images', '列出授权页面配图，使用返回的 ref 查看或保存。', page, 'read');
+define('browser_view_image', '读取授权正文中的一张配图并以图片返回。不会写入本地研究目录。', {
+  ...page, ref: z.string().regex(/^i_(0|[1-9]\d{0,3})_[a-f0-9]{32}$/).describe('browser_images 返回的文章配图引用。'),
+}, 'read');
 define('browser_save_article', '用户允许导出后，将授权页面文章保存到本地研究目录。检查返回的缺失项和警告。', {
   ...page, folder, includeImages: z.boolean().optional().describe('同时保存可获取的配图，默认开启。'),
 }, 'add');
@@ -135,6 +138,10 @@ async function execute(backend: Backend, name: string, input: Args, signal: Abor
     result = await backend.call(selected.profileId, name, args, signal);
   }
   signal.throwIfAborted();
+  if (name === 'browser_view_image') {
+    const { bytes, mimeType } = decodeImage(result);
+    return { content: [{ type: 'image', mimeType, data: bytes.toString('base64') }] };
+  }
   if (name === 'browser_screenshot') {
     const { mimeType, data } = result;
     if (typeof data === 'string' && data.length > maxPayload) {

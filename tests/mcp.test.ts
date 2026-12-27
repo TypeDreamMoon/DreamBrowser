@@ -22,7 +22,7 @@ async function connect(t: TestContext, overrides: Partial<Backend> = {}) {
     profiles: async () => [first],
     call: async (profileId, name, args) => {
       calls.push({ profileId, name, args });
-      return name === 'browser_screenshot' ? { mimeType: 'image/png', data: png } : { ok: true };
+      return ['browser_screenshot', 'browser_view_image'].includes(name) ? { mimeType: 'image/png', data: png } : { ok: true };
     },
     archive: async () => { throw new Error('Unexpected archive'); },
     ...overrides,
@@ -70,7 +70,7 @@ test('advertises the complete, closed tool surface and routes ordinary calls wit
     browser_scroll: { tab, deltaY: -5000 }, browser_screenshot: { tab },
     browser_wait: { tab, text: '完成', timeoutMs: 30000 }, browser_read: { tab, limit: 40000, cursor },
     browser_find: { tab, text: '例' }, browser_links: { tab }, browser_images: { tab },
-    browser_cancel: { taskId: randomUUID() },
+    browser_cancel: { taskId: randomUUID() }, browser_view_image: { tab, ref: img },
   };
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(),
@@ -84,7 +84,7 @@ test('advertises the complete, closed tool surface and routes ordinary calls wit
   for (const [name, args] of Object.entries(examples)) {
     const result = await run(name, { ...args, profileId: first.profileId });
     assert.deepEqual(calls.at(-1), { profileId: first.profileId, name, args });
-    if (name === 'browser_screenshot') {
+    if (name === 'browser_screenshot' || name === 'browser_view_image') {
       assert.deepEqual(result.content, [{ type: 'image', mimeType: 'image/png', data: png }]);
       assert.equal(result.structuredContent, undefined);
     } else {

@@ -1,0 +1,34 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { fileURLToPath } from 'node:url'
+
+const transport = new StdioClientTransport({
+  command: process.execPath,
+  args: [fileURLToPath(new URL('./server.mjs', import.meta.url))],
+  env: process.env.DREAMBROWSER_RUN_DIR ? {DREAMBROWSER_RUN_DIR:process.env.DREAMBROWSER_RUN_DIR} : {}
+})
+const client = new Client({ name:'dreambrowser-doctor', version:'1.0.0' })
+try {
+  await client.connect(transport)
+  const tools = await client.listTools()
+  const {structuredContent: result, isError} = await client.callTool({name:'browser_profiles',arguments:{}})
+  if (isError || !Array.isArray(result?.profiles)) throw Error('profile discovery failed')
+  console.log('MCP stdio 正常，已发现 ' + tools.tools.length + ' 个工具。')
+  const profiles = result.profiles
+  if (!profiles.length) {
+    console.log('Chrome 尚未连接。请核对扩展 ID、宿主注册和侧边栏的连接状态，点击「重新连接」。')
+    process.exitCode = 2
+  } else {
+    console.log('已连接个人资料数：' + profiles.length)
+    for (const {profileId} of profiles) {
+      const reply = await client.callTool({name:'browser_status',arguments:{profileId}})
+      if (reply.isError || !reply.structuredContent?.connected) throw Error('status failed')
+      const status = reply.structuredContent
+      console.log('  ' + profileId.slice(0,8) + ' · ' + (status.paused?'已暂停':'运行中') +
+        ' · 已授权 ' + status.tabCount + ' 个网页 · 严格模式' + (status.strict?'开':'关'))
+    }
+  }
+} catch {
+  console.error('无法完成 MCP 握手或连接检查。请确认安装包完整，且本地宿主正在运行。')
+  process.exitCode = 1
+} finally { await client.close() }

@@ -25,7 +25,8 @@ try {
       if (reply.isError || !reply.structuredContent?.connected) throw Error('status failed')
       const status = reply.structuredContent
       console.log('  ' + profileId.slice(0,8) + ' · ' + (status.paused?'已暂停':'运行中') +
-        ' · 已授权 ' + status.tabCount + ' 个网页 · 严格模式' + (status.strict?'开':'关'))
+        ' · 已授权 ' + status.tabCount + ' 个网页 · 严格模式' + (status.strict?'开':'关') +
+        ' · 站点范围 ' + (status.allowAllSites ? '所有网站' : '仅指定站点'))
     }
   }
 } catch {

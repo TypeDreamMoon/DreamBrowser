@@ -63,7 +63,8 @@ $digest = [System.Security.Cryptography.SHA256]::HashData($publicKey)
 $calculated = -join ([Convert]::ToHexString($digest).Substring(0,32).ToCharArray() | ForEach-Object {
     [char](97 + [Convert]::ToInt32([string]$_, 16))
 })
-if ($calculated -cne $extensionId -or $mv3.manifest_version -ne 3 -or $mv3.host_permissions -or
+if ($calculated -cne $extensionId -or $mv3.manifest_version -ne 3 -or
+    ($mv3.host_permissions -join ',') -cne 'https://*/*,http://*/*' -or
     $manifest.name -cne $hostName -or $manifest.type -cne 'stdio' -or
     @($manifest.allowed_origins).Count -ne 1 -or $manifest.allowed_origins[0] -cne "chrome-extension://$extensionId/" -or
     [IO.Path]::GetFullPath($manifest.path, [IO.Path]::GetDirectoryName($manifestPath)) -ine $binary) {

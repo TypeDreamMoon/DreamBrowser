@@ -42,11 +42,13 @@ try {
       const reply = await chrome.runtime.sendMessage({type:'ui',action:'state'})
       if (!reply.ok) throw Error('Panel state unavailable')
       const {grants,allowedOrigins,strict,allowExport,connected,lastError} = reply.result
-      return {title:document.title,grants,allowedOrigins,strict,allowExport,allowAllSites:reply.result.allowAllSites,connected,notified:!!lastError}
+      return {title:document.title,grants,allowedOrigins,strict,allowExport,allowAllSites:reply.result.allowAllSites,
+        showPointer:reply.result.showPointer,connected,notified:!!lastError}
     })
     assert.equal(current.title,'DreamBrowser')
     assert.equal(current.strict,false)
     assert.equal(current.allowAllSites,true)
+    assert.equal(current.showPointer,true)
     assert.equal(current.allowExport,false)
     assert.deepEqual(current.allowedOrigins,[])
     assert.deepEqual(current.grants,[])

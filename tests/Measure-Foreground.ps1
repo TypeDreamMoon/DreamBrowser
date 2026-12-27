@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Passive measurement only. No window contents, identifiers or input are logged.
 [CmdletBinding()]
-param([ValidateSet('e2e','roundtrip','registered')][string]$Test = 'e2e', [string]$Bundle = 'dist')
+param([ValidateSet('e2e','roundtrip','registered','pointer')][string]$Test = 'e2e', [string]$Bundle = 'dist')
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Requires a Windows desktop session.' }
 if (-not ('DreamBrowserTests.Foreground' -as [type])) {

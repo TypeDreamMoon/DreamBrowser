@@ -1,9 +1,22 @@
 # DreamBrowser
 
+[![Windows CI](https://github.com/TypeDreamMoon/DreamBrowser/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/TypeDreamMoon/DreamBrowser/actions/workflows/windows.yml) [![Release](https://img.shields.io/github/v/release/TypeDreamMoon/DreamBrowser)](https://github.com/TypeDreamMoon/DreamBrowser/releases/latest)
+
 Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio 服务。适合在自己的 Chrome 登录状态中授权 AI 阅读和操作后台网页。默认允许打开普通 HTTP 和 HTTPS 网站，默认关闭严格模式。可在「站点」关闭「允许所有网站」，按个人资料恢复指定站点模式。用户桌面输入和自动激活标签不在工具集合中。
 
-- [用户指南与安装](docs/使用指南.md)
+- [下载 Windows x64 版本](https://github.com/TypeDreamMoon/DreamBrowser/releases/latest) · [用户指南与安装](docs/使用指南.md)
 - [本地验收记录](docs/验收.md)
+
+从 Releases 下载 `DreamBrowser-版本号-win-x64.zip`，校对同名 `.sha256` 文件后解压至固定目录。需要 Chrome 132+、Node.js 22.16+、.NET 8 x64 运行时和 PowerShell 7。无需手动构建或安装 npm 依赖。
+
+在解压出的 `DreamBrowser-Windows` 目录中执行以下命令。注册只影响当前 Windows 用户。
+
+```powershell
+& .\DreamBrowser.ps1 -Action Register
+& .\DreamBrowser.ps1 -Action Config
+```
+
+将输出的 stdio 配置添加到 MCP 客户端。在 `chrome://extensions/` 打开开发者模式，加载解压目录中的 `extension` 文件夹。最后执行 `& .\DreamBrowser.ps1 -Action Doctor` 确认个人资料在线。
 
 以下界面预览使用模拟任务和示例站点，不反映当前连接状态。
 
@@ -69,3 +82,11 @@ if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
 ```
 
 `Measure-Foreground.ps1` 只监听前台切换并统计采样，不操作窗口。运行期间若有人切换应用，即使浏览器断言全部通过，监测脚本也会以非零状态退出，结果需要结合测试进程归属判断。
+
+## 自动构建与发版
+
+[Windows CI and Release](.github/workflows/windows.yml) 在分支推送、PR 和手动运行时测试并打包。下载对应 Actions 运行中的 `DreamBrowser-win-x64` 工件可获得 Windows ZIP 与 SHA-256 文件。临时测试资料、测试扩展、源码和 node_modules 不会进入该 ZIP。
+
+只有推送 `vX.Y.Z` 标签才会发布正式 Release。发版前同步 `package.json`、`package-lock.json` 和 `extension/manifest.json` 中的版本号，在目标提交上先通过分支 CI。运行 `& .\scripts\Get-Version.ps1 -Tag vX.Y.Z` 检查实际版本。推送对应标签后，CI 会重新构建和测试，检查安装包及其摘要，并核对远端标签仍指向测试过的提交。已有 Release 不会被覆盖。
+
+本机可执行 `& .\scripts\Package-Windows.ps1 -Destination .tmp\package` 生成同样结构的交付目录和校验文件。请使用尚不存在的目标目录。

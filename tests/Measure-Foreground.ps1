@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Passive measurement only. No window contents, identifiers or input are logged.
 [CmdletBinding()]
-param([ValidateSet('e2e','roundtrip')][string]$Test = 'e2e')
+param([ValidateSet('e2e','roundtrip','registered')][string]$Test = 'e2e', [string]$Bundle = 'dist')
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Requires a Windows desktop session.' }
 if (-not ('DreamBrowserTests.Foreground' -as [type])) {
@@ -62,7 +62,7 @@ namespace DreamBrowserTests {
 $observer = [DreamBrowserTests.Foreground]::new()
 try {
     $entry = Join-Path $PSScriptRoot "$Test.ts"
-    & node --import tsx $entry
+    & node --import tsx $entry $Bundle
     $code = $LASTEXITCODE
     if ($code -ne 0) { throw "$Test failed ($code)" }
 } finally {

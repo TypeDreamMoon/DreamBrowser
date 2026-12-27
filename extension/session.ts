@@ -244,8 +244,10 @@ export class Session {
       throw new BrowserError('EXPORT_DENIED', '请在侧边栏开启本次会话的本地导出。')
     const tab = tool === 'browser_open' ? undefined : args.tab
     if (tool !== 'browser_open' && !this.grants.has(tab)) throw denied()
-    if (this.running.has(id) || [...this.running.values()].some(t => t.tab === tab))
+    if (this.running.has(id) || (tab && [...this.running.values()].some(t => t.tab === tab)))
       throw new BrowserError('TAB_BUSY', '该页面已有正在执行的任务，请稍后再试。')
+    if (!tab && [...this.running.values()].filter(t => !t.tab).length >= 8)
+      throw new BrowserError('TAB_BUSY', '同时打开的后台页面过多，请稍后再试。')
     const controller = new AbortController()
     const stop = () => controller.abort(cancelled())
     signal.addEventListener('abort', stop, {once:true})
@@ -271,7 +273,8 @@ export class Session {
 
   private async run(tool: string, args: Args, signal: AbortSignal): Promise<Result> {
     if (tool === 'browser_open') {
-      if (this.grants.size >= 64) throw new BrowserError('TAB_LIMIT', '请先撤销部分授权。')
+      if (this.grants.size + [...this.running.values()].filter(t => !t.tab).length > 64)
+        throw new BrowserError('TAB_LIMIT', '请先撤销部分授权。')
       const opened = await openTab(args.url, this.allowedOrigins.slice(), signal)
       signal.throwIfAborted()
       return this.remember(opened)

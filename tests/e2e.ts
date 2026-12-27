@@ -350,6 +350,17 @@ async function exercise(context: Awaited<ReturnType<typeof launchExtension>>, or
   await call('browser_close', { tab: login.tab })
   await checkFocus('login handoff for both actions and reading')
 
+  const batch = await Promise.all([url, origin + '/second', url].map(url => call('browser_open', {url})))
+  const grouped = (await ui('state')).grants.filter(g => batch.some(item => item.tab === g.id))
+  assert.equal(grouped.length, 3)
+  assert.equal(new Set(grouped.map(g => g.groupId)).size, 1)
+  const pagesRead = await Promise.all(batch.map(({tab}) => call('browser_read', {tab, limit:1000})))
+  assert.match(pagesRead[0].markdown, /MARKER_START/)
+  assert.match(pagesRead[1].markdown, /第二页/)
+  assert.match(pagesRead[2].markdown, /MARKER_START/)
+  for (const { tab } of batch) await call('browser_close', {tab})
+  await checkFocus('three concurrent opens and reads, one group')
+
   // Positive control for the activation recorder. The harness simulates exactly
   // one user tab switch (A → C) during a task on B. Never activate B.
   const b = await call('browser_open', { url })

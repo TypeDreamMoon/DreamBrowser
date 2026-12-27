@@ -4,6 +4,7 @@ const LOAD_TIMEOUT = 25_000;
 const HISTORY_LIMIT = 20;
 const GROUP_TITLE = 'DreamBrowser';
 const groups = new Map<number, number>();
+let groupQueue = Promise.resolve();
 
 // Keep exact addresses inside the worker. Only the worker's public projection may
 // cross the UI/native boundary. Chrome's host patterns cannot express port scope.
@@ -186,13 +187,23 @@ export async function openTab(raw: string, allowedOrigins: string[], signal?: Ab
   let groupId = created.groupId;
   try {
     signal?.throwIfAborted();
-    const group = await chromeCall(() => groupTab(tabId, windowId), 'TAB_UNAVAILABLE', '无法建立后台标签组。');
-    groupId = group.id;
-    if (group.created) {
-      await chromeCall(() => chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: 'blue' }),
-        'TAB_UNAVAILABLE', '无法命名后台标签组。');
-      groups.set(windowId, groupId);
-    }
+    // Concurrent opens load in parallel. Serialize only the group lookup and
+    // update so two first tabs cannot create duplicate groups in one window.
+    const grouped = groupQueue.then(async () => {
+      signal?.throwIfAborted();
+      const pending = await getTab(tabId);
+      if (pending.windowId !== windowId || pending.groupId !== groupId) throw changed();
+      requireBackground(pending);
+      const group = await chromeCall(() => groupTab(tabId, windowId), 'TAB_UNAVAILABLE', '无法建立后台标签组。');
+      groupId = group.id;
+      if (group.created) {
+        await chromeCall(() => chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: 'blue' }),
+          'TAB_UNAVAILABLE', '无法命名后台标签组。');
+        groups.set(windowId, groupId);
+      }
+    });
+    groupQueue = grouped.catch(() => {});
+    await grouped;
     const target = { tabId, windowId, groupId, owned: true };
     const page = await waitForPage(target, url.origin, signal);
     return { ...target, ...page, mode: 'control', id: crypto.randomUUID() };

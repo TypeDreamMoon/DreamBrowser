@@ -109,7 +109,10 @@ export async function launchExtension(extensionPath: string, run: string, execut
     for (let i = 0; i < 150; i++) {
       const target = (await targets()).find(t => t.type === 'service_worker' &&
         /^chrome-extension:\/\/[a-p]{32}\/worker\.js$/.test(t.url))
-      if (target && (await pages()).length) return { worker: new Scope(target, command), pages, close }
+      if (target && (await pages()).length) {
+        if (process.env.DREAMBROWSER_MEASURE === '1') console.log('ISOLATED_BROWSER_PID=' + child.pid)
+        return { worker: new Scope(target, command), pages, close }
+      }
       await delay(100)
     }
     throw new Error('DreamBrowser test extension did not start')

@@ -2,7 +2,7 @@
 // Site-policy switches are exercised through the actual extension panel.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -160,6 +160,22 @@ try {
   second=undefined
   await count(1)
   await call('browser_status',B,'PROFILE_NOT_FOUND')
+  // Reopen the same temporary browser profile with a descriptor left behind
+  // as it can be after the operating system shuts down before the native host.
+  const descriptorPath = join(env.DREAMBROWSER_RUN_DIR, profile.profileId + '.json')
+  const stale = await readFile(descriptorPath)
+  await first.close()
+  await count(0)
+  await writeFile(descriptorPath,stale,{flag:'wx'})
+  await count(0)
+  first = await first.restart()
+  assert.deepEqual(await count(1),[profile])
+  const restored = await call('browser_status',A)
+  assert.equal(restored.connected,true)
+  assert.equal(restored.tabCount,0)
+  assert.equal(restored.allowExport,false)
+  assert.equal(restored.allowAllSites,false)
+  console.log('PASS restarted Chrome recovered its own stale record and answered browser_status')
   await first.close()
   first=undefined
   await count(0)

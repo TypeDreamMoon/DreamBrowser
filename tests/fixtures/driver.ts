@@ -44,6 +44,19 @@ export async function launchExtension(extensionPath: string, run: string, execut
   const extension = resolve(extensionPath)
   const profile = resolve(run, 'profile')
   await mkdir(profile) // refuse a reused or existing browser profile
+  return launchIsolated(extension, run, executablePath, initialPage, profile)
+}
+
+interface IsolatedBrowser {
+  worker: Scope
+  pages(): Promise<Scope[]>
+  close(): Promise<void>
+  openPanel(): Promise<Scope>
+  restart(): Promise<IsolatedBrowser>
+}
+
+async function launchIsolated(extension:string, run:string, executablePath:string,
+                              initialPage:string, profile:string): Promise<IsolatedBrowser> {
   const child = spawn(executablePath, [
     '--headless', '--remote-debugging-pipe', '--user-data-dir=' + profile,
     '--disable-extensions-except=' + extension, '--load-extension=' + extension,
@@ -125,7 +138,14 @@ export async function launchExtension(extensionPath: string, run: string, execut
           }
           throw new Error('Production panel did not finish loading')
         }
-        return { worker, pages, close, openPanel }
+        let restarted = false
+        const restart = async () => {
+          // Only reopen this driver's own disposable profile after a clean exit.
+          if (restarted || child.exitCode !== 0) throw Error('Close this test browser before restarting it')
+          restarted = true
+          return launchIsolated(extension, run, executablePath, initialPage, profile)
+        }
+        return { worker, pages, close, openPanel, restart }
       }
       await delay(100)
     }

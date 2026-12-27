@@ -18,6 +18,31 @@ internal static class Program
             && root.GetProperty("allowed_origins").EnumerateArray().Any(entry => entry.GetString() == origin);
     }
 
+    private static FileStream CreateDescriptor(string path, string profileId)
+    {
+        static FileStream Create(string fileName) => new(fileName, FileMode.CreateNew, FileAccess.Write,
+            FileShare.Read, 4096, FileOptions.DeleteOnClose);
+        try { return Create(path); }
+        catch (IOException ex) when ((ex.HResult & 0xffff) is 80 or 183)
+        {
+            // DeleteOnClose can leave a record after a machine reset. We already
+            // own the first instance of this profile's pipe. PID reuse is normal.
+            // Refuse reparse points, active writers, and anything other than our
+            // exact v1 record. Never truncate a file or follow it for writing.
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw;
+            using (var stale = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Delete))
+            {
+                if (stale.Length is < 1 or > 4096) throw;
+                var bytes = new byte[checked((int)stale.Length)];
+                stale.ReadExactly(bytes);
+                if (!Wire.IsDescriptor(bytes, profileId)) throw;
+                File.Delete(path);
+            }
+            return Create(path);
+        }
+    }
+
     private static FileStream Publish(string profileId, string label)
     {
         var dir = Environment.GetEnvironmentVariable("DREAMBROWSER_RUN_DIR")
@@ -25,11 +50,9 @@ internal static class Program
                 "DreamBrowser", "run");
         if (!Path.IsPathFullyQualified(dir) || Path.GetFullPath(dir).StartsWith(@"\\", StringComparison.Ordinal))
             throw new InvalidDataException();
-        Directory.CreateDirectory(dir);
-        // An existing descriptor must never be overwritten. Windows closes and deletes
-        // our own descriptor on normal exit, lost Chrome port, or forced termination.
-        var file = new FileStream(Path.Combine(dir, profileId + ".json"), FileMode.CreateNew,
-            FileAccess.Write, FileShare.Read, 4096, FileOptions.DeleteOnClose);
+        var directory = Directory.CreateDirectory(dir);
+        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+        var file = CreateDescriptor(Path.Combine(dir, profileId + ".json"), profileId);
         try
         {
             JsonSerializer.Serialize(file, new { version = 1, profileId, label, pid = Environment.ProcessId });

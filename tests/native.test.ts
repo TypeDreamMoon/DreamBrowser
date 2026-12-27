@@ -117,6 +117,47 @@ describe('Windows Native Messaging host', { skip: process.platform !== 'win32' }
     assert(!existsSync(host.path))
   })
 
+  test('reclaims a matching stale descriptor after an unclean shutdown, even with a reused PID', async t => {
+    const profileId = randomUUID()
+    const path = join(dir, profileId + '.json')
+    const label = 'Reconnected'
+    // The OS can assign a previous host's PID to an unrelated process after boot.
+    writeFileSync(path, JSON.stringify({ version: 1, profileId, label: 'Previous', pid: process.pid }))
+    const host = launch(t)
+    const hello = frame({ kind:'hello', version:1, profileId, label })
+    host.child.stdin.write(hello)
+    assert.deepEqual(await host.read(), {kind:'ready', version:1})
+    const expected = {version:1, profileId, label, pid:host.child.pid}
+    assert.deepEqual(JSON.parse(readFileSync(path,'utf8')), expected)
+    const duplicate = launch(t)
+    duplicate.child.stdin.end(hello)
+    assert.equal((await duplicate.closed)[0],1)
+    assert.deepEqual(JSON.parse(readFileSync(path,'utf8')), expected)
+    const result = call(profileId, 'browser_status', {}, AbortSignal.timeout(5000))
+    const status = await host.read()
+    assert.equal(status.tool, 'browser_status')
+    host.child.stdin.write(frame({kind:'response',id:status.id,ok:true,result:{connected:true}}))
+    assert.deepEqual(await result,{connected:true})
+    host.child.stdin.end()
+    assert.equal((await host.closed)[0],0)
+    assert(!existsSync(path))
+  })
+
+  test('preserves unrelated files, foreign descriptors and future formats', async t => {
+    const profileId = randomUUID()
+    const descriptor = {version:1, profileId, label:'Private', pid:100}
+    const path = join(dir,profileId + '.json')
+    for (const contents of ['unrelated text', JSON.stringify({...descriptor,profileId:randomUUID()}),
+      JSON.stringify({...descriptor,version:2}),JSON.stringify({...descriptor,extra:42}),
+      JSON.stringify({...descriptor,pid:0}), 'x'.repeat(5000)]) {
+      writeFileSync(path,contents)
+      const host=launch(t)
+      host.child.stdin.end(frame({kind:'hello',version:1,profileId,label:'New'}))
+      assert.equal((await host.closed)[0],1)
+      assert.equal(readFileSync(path,'utf8'),contents)
+    }
+  })
+
   test('handles probes, fragmented requests, concurrent clients, reversed replies and a >1 MiB result', async t => {
     const host = await ready(t)
     const open = () => connect(t, host.profileId)

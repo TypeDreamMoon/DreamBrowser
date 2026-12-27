@@ -55,6 +55,16 @@ internal static class Wire
 
     public static string? GetId(JsonElement obj) => Text(obj, "id") is string id && IsId(id) ? id : null;
 
+    public static bool IsDescriptor(byte[] payload, string profileId)
+    {
+        using var doc = Parse(payload);
+        var msg = doc.RootElement;
+        return HasKeys(msg, "version", "profileId", "label", "pid")
+            && msg.GetProperty("version").GetRawText() == "1" && Text(msg, "profileId") == profileId
+            && Text(msg, "label") is { Length: <= 128 } label && !label.Any(char.IsControl)
+            && msg.GetProperty("pid").TryGetInt32(out var pid) && pid > 0;
+    }
+
     public static (string ProfileId, string Label) Hello(byte[] payload)
     {
         using var doc = Parse(payload);

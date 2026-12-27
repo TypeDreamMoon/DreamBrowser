@@ -209,7 +209,7 @@ export function startPanel(doc: Document, api: PanelApi) {
     el('sitePolicy').textContent = !s ? '' : s.allowAllSites
       ? '关闭会取消当前任务，收回不在允许列表内的工具页面授权，并保留标签。'
       : '仅允许下方列表中的站点。此开关按个人资料保存。'
-    for (const key of ['strict', 'allowExport', 'allowAllSites'] as const) {
+    for (const key of ['strict', 'allowExport', 'allowAllSites', 'showPointer'] as const) {
       input(key).checked = !!s?.[key]
       input(key).disabled = busy || !s
     }
@@ -290,7 +290,7 @@ export function startPanel(doc: Document, api: PanelApi) {
   button('accept').onclick = () => grant('control')
   button('reconnect').onclick = () => run(() => send('reconnect'))
   button('pause').onclick = () => run(() => send('settings', { paused: !state?.paused }))
-  for (const key of ['strict', 'allowExport', 'allowAllSites']) {
+  for (const key of ['strict', 'allowExport', 'allowAllSites', 'showPointer']) {
     input(key).onchange = () => {
       const checked = input(key).checked
       run(() => send('settings', { [key]: checked }))

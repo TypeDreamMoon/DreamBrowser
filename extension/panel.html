@@ -99,6 +99,8 @@
     <section id="settingsView" aria-label="设置" hidden>
       <h2>权限设置</h2>
       <div class="card">
+        <label class="toggle"><span>显示 AI 指针</span><input type="checkbox" role="switch" id="showPointer" aria-describedby="pointerInfo" disabled></label>
+        <p id="pointerInfo">在操作的网页上标记 AI 的位置，不会移动系统鼠标。DreamBrowser 截图时自动隐藏。</p>
         <label class="toggle"><span>严格模式</span><input type="checkbox" role="switch" id="strict" aria-describedby="strictInfo" disabled></label>
         <p id="strictInfo">开启后仅允许读取，禁止控制、截图、打开、跳转或关闭页面。关闭后会恢复已有的控制授权。</p>
         <label class="toggle"><span>允许导出到本机</span><input type="checkbox" role="switch" id="allowExport" aria-describedby="exportInfo" disabled></label>

@@ -18,7 +18,7 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
   const doc = dom.window.document
   const state: State = {
     connected: true, profileId: 'profile-id', label: '研究', paused: false, strict: false,
-    allowExport: false, allowAllSites: true, allowedOrigins: [], grants: [], tasks: [], recent: [], ...initial,
+    allowExport: false, allowAllSites: true, showPointer:true, allowedOrigins: [], grants: [], tasks: [], recent: [], ...initial,
   }
   const active = { id: page.tabId, url: page.url + '?private=test', title: page.title, status: 'complete' as const, incognito: false }
   const messages: Parameters<PanelApi['send']>[0][] = []
@@ -137,6 +137,18 @@ test('unavailable and internal pages fail closed, including while paused', async
   await click('pause')
   assert.deepEqual(messages.map(m => m.paused), [true, false])
   assert.equal(get('read').disabled, false)
+})
+
+test('AI pointer is on by default and can be disabled independently of access', async t => {
+  const {get, click, messages, state, panel} = await mount(t)
+  await click('settings')
+  assert.equal(get('showPointer').checked, true)
+  assert.match(get('pointerInfo').textContent!, /截图时自动隐藏/)
+  await click('showPointer')
+  await panel.refresh()
+  assert.deepEqual(messages, [{type:'ui', action:'settings', showPointer:false}])
+  assert.equal(get('showPointer').checked, false)
+  assert.ok(!state.strict && state.allowAllSites && !state.allowExport)
 })
 
 test('settings follow worker state while polling preserves a dirty profile name', async t => {

@@ -1,8 +1,8 @@
-// Requires the user-registered Windows host. No relay, test worker, or test
-// messaging hooks. Only the first temporary manifest gets a loopback permission.
+// Both fresh Chrome for Testing profiles load the unmodified production extension.
+// Site-policy switches are exercised through the actual extension panel.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -55,17 +55,13 @@ try {
   const origin = 'http://127.0.0.1:'+addr.port
   const url = origin+'/article'
   const production = join(root,'extension')
-  const extension = join(run,'loopback')
-  await cp(production,extension,{recursive:true,errorOnExist:true,force:false})
-  const path = join(extension,'manifest.json')
+  const path = join(production,'manifest.json')
   const mv3 = JSON.parse(await readFile(path,'utf8'))
-  assert.equal(mv3.host_permissions,undefined)
+  assert.deepEqual(mv3.host_permissions,['https://*/*','http://*/*'])
   assert.ok(mv3.permissions.includes('nativeMessaging'))
-  mv3.host_permissions = ['http://127.0.0.1/*']
-  await writeFile(path, JSON.stringify(mv3))
   await client.connect(transport)
   await count(0)
-  first = await launchExtension(extension,run,undefined,origin+'/work')
+  first = await launchExtension(production,run,undefined,origin+'/work')
   const [profile] = await count(1)
   const {worker,pages} = first
   assert.equal(worker.url,'chrome-extension://emdbboikiimgggfpbbcmdmboaedoamgb/worker.js')
@@ -86,7 +82,14 @@ try {
   const state = await ui('state')
   assert.equal(state.profileId,profile.profileId)
   assert.ok(state.connected)
+  assert.equal(state.allowAllSites,true)
+  assert.equal(state.allowedOrigins.length,0)
+  const automatic = await call('browser_open',{url})
+  assert.match((await call('browser_read',{tab:automatic.tab})).markdown,/MARKER_START/)
+  await ui('settings',{allowAllSites:false})
+  await call('browser_read',{tab:automatic.tab},'TAB_DENIED')
   await call('browser_open',{url},'ORIGIN_DENIED')
+  console.log('PASS all websites default, automatic grant revoked when narrowing the scope')
   await ui('allowOrigin',{origin})
   await ui('settings',{allowExport:true})
   await ui('reconnect')
@@ -103,7 +106,10 @@ try {
   const A = {profileId:profile.profileId}
   const B = {profileId:other.profileId}
   assert.equal((await call('browser_status',B)).allowExport,false)
-  await call('browser_open',{...B,url},'ORIGIN_DENIED')
+  assert.equal((await call('browser_status',A)).allowAllSites,false)
+  assert.equal((await call('browser_status',B)).allowAllSites,true)
+  const allowed = await call('browser_open',{...B,url})
+  await call('browser_close',{...B,tab:allowed.tab})
   console.log('PASS two real profiles, ambiguous route denied, permissions kept separate')
   const workId = await worker.evaluate(async url=>{
     const [draft] = await chrome.tabs.query({url:url+'/work'})

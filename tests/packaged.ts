@@ -10,7 +10,7 @@ const root = resolve(process.argv[2] || 'dist')
 const extension = join(root,'extension')
 const manifest = JSON.parse(await readFile(join(extension,'manifest.json'),'utf8'))
 const host = JSON.parse(await readFile(join(root,'native/com.dreambrowser.host.json'),'utf8'))
-assert.equal(manifest.host_permissions, undefined)
+assert.deepEqual(manifest.host_permissions,['https://*/*','http://*/*'])
 assert.ok(manifest.permissions.includes('nativeMessaging'))
 assert.ok(!manifest.permissions.includes('cookies'))
 assert.ok(!manifest.permissions.includes('tabs'))
@@ -42,10 +42,11 @@ try {
       const reply = await chrome.runtime.sendMessage({type:'ui',action:'state'})
       if (!reply.ok) throw Error('Panel state unavailable')
       const {grants,allowedOrigins,strict,allowExport,connected,lastError} = reply.result
-      return {title:document.title,grants,allowedOrigins,strict,allowExport,connected,notified:!!lastError}
+      return {title:document.title,grants,allowedOrigins,strict,allowExport,allowAllSites:reply.result.allowAllSites,connected,notified:!!lastError}
     })
     assert.equal(current.title,'DreamBrowser')
     assert.equal(current.strict,false)
+    assert.equal(current.allowAllSites,true)
     assert.equal(current.allowExport,false)
     assert.deepEqual(current.allowedOrigins,[])
     assert.deepEqual(current.grants,[])

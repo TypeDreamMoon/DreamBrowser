@@ -127,6 +127,8 @@ async function verify() {
     const status = await call('browser_status',{profileId})
     assert.equal(status.connected,true)
     assert.equal(status.strict,false)
+    assert.equal(status.allowAllSites,true)
+    await worker.evaluate(() => dreamTest.ui({type:'ui',action:'settings',allowAllSites:false}))
     assert.equal(status.allowExport,false)
     assert.equal(status.tabCount,0)
     const target = {url:origin+'/article'}

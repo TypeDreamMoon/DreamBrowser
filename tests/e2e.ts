@@ -169,6 +169,8 @@ async function exercise(context: Awaited<ReturnType<typeof launchExtension>>, or
   const url = origin + '/article'
   const initial = await ui('state')
   assert.equal(initial.strict, false)
+  assert.equal(initial.allowAllSites, true)
+  await ui('settings', {allowAllSites:false})
   assert.equal(initial.allowExport, false)
   assert.equal(initial.paused, false)
   assert.deepEqual((await call('browser_tabs')).tabs, [])

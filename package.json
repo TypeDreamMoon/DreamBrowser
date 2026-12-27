@@ -14,7 +14,8 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "e2e": "node --import tsx tests/e2e.ts",
     "roundtrip": "node --import tsx tests/roundtrip.ts",
-    "verify": "npm run check && npm run build && npm run build:test -- --extension-only && npm test && npm run e2e && npm run roundtrip"
+    "smoke": "node --import tsx tests/packaged.ts",
+    "verify": "npm run check && npm run build && npm run build:test -- --extension-only && npm test && npm run e2e && npm run roundtrip && npm run smoke"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",

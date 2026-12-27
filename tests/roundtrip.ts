@@ -3,6 +3,8 @@
 // lookup and port binding. It is absent from the shipping extension.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -22,6 +24,7 @@ declare const dreamTest: {
   disconnect(): void
 }
 const scratch = resolve('.tmp/roundtrip')
+const bundle = resolve(process.argv[2] || 'dist')
 await mkdir(scratch, {recursive:true})
 const run = await mkdtemp(join(scratch,'isolated-'))
 const env = {DREAMBROWSER_RUN_DIR:join(run,'discovery'),DREAMBROWSER_RESEARCH_DIR:join(run,'research')}
@@ -34,8 +37,8 @@ const web = createServer((req,res) => {
 })
 
 async function relay(worker: Scope) {
-  const manifest = JSON.parse(await readFile('dist/native/com.dreambrowser.host.json','utf8'))
-  const host = spawn(resolve('dist/native/DreamBrowser.Host.exe'), [manifest.allowed_origins[0], '--parent-window=0'],
+  const manifest = JSON.parse(await readFile(join(bundle,'native/com.dreambrowser.host.json'),'utf8'))
+  const host = spawn(join(bundle,'native',manifest.path), [manifest.allowed_origins[0], '--parent-window=0'],
     { windowsHide:true, timeout:100000, env:{...process.env,...env} })
   const closed = once(host,'close')
   let stopped = false
@@ -97,7 +100,7 @@ async function verify() {
   const origin = 'http://127.0.0.1:' + address.port
   const browser = await launchExtension('dist/test-extension', run)
   const { worker } = browser
-  const transport = new StdioClientTransport({command:process.execPath,args:[resolve('dist/server.mjs')],env})
+  const transport = new StdioClientTransport({command:process.execPath,args:[join(bundle,'server.mjs')],env})
   const client = new Client({name:'dreambrowser-integration',version:'1'})
   const inspect = async (name:string, args:Args = {}) =>
     CallToolResultSchema.parse(await client.callTool({name, arguments:args}, undefined, {timeout:45000}))
@@ -114,6 +117,11 @@ async function verify() {
     assert.deepEqual(await call('browser_profiles'),{profiles:[]})
     channel = await relay(worker)
     await channel.start()
+    const diagnosis = await promisify(execFile)(process.execPath,[join(bundle,'doctor.mjs')],{
+      env:{...process.env,...env}, windowsHide:true, timeout:10000
+    })
+    assert.match(diagnosis.stdout,/已连接个人资料数：1/)
+    console.log('PASS packaged doctor recognizes a connected profile')
     const [{profileId}] = (await call('browser_profiles')).profiles
     assert.ok(profileId)
     const status = await call('browser_status',{profileId})

@@ -30,7 +30,9 @@ try {
     const panelUrl = await worker.evaluate(async () => {
       if ('dreamTest' in globalThis) throw Error('Unexpected test hook')
       const panel = chrome.runtime.getURL('panel.html')
-      await chrome.tabs.create({url:panel,active:false})
+      // This is the foreground extension UI in an otherwise empty, headless
+      // test profile. A never-shown side-panel document can be suspended.
+      await chrome.tabs.create({url:panel,active:true})
       return panel
     })
     await delay(500)

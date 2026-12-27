@@ -62,30 +62,36 @@ try {
     })
     assert.ok(center.hit && center.hidden)
     const source = await call('read',{tab})
+    assert.equal((await ui('state')).screenshotSessions,0)
     assert.match(source.markdown,/后台交互测试/)
     assert.doesNotMatch(source.markdown,/\bAI\b/)
     // A reference rendered by the test harness directly. This path is not
     // bundled in the extension and never targets a real user's page.
     const clip = await target.evaluate(()=>({width:innerWidth,height:innerHeight,x:0,y:0,scale:1}))
-    const raw = () => worker.evaluate(async ({tabId,clip})=>{
+    const raw = (attached=false) => worker.evaluate(async ({tabId,clip,attached})=>{
       const target={tabId}
-      await chrome.debugger.attach(target,'1.3')
+      if(!attached)await chrome.debugger.attach(target,'1.3')
       try {
         await chrome.debugger.sendCommand(target,'Page.startScreencast',
           {format:'png',maxWidth:1,maxHeight:1,everyNthFrame:1000})
         const result=await chrome.debugger.sendCommand(target,'Page.captureScreenshot',
           {format:'png',fromSurface:true,captureBeyondViewport:true,clip})
         return result!.data as string
-      } finally { await chrome.debugger.detach(target) }
-    },{tabId:grant.tabId,clip})
+      } finally {
+        await chrome.debugger.sendCommand(target,'Page.stopScreencast')
+        if(!attached)await chrome.debugger.detach(target)
+      }
+    },{tabId:grant.tabId,clip,attached})
     const before = await raw()
     const clean = (await call('screenshot',{tab})).data
+    assert.equal((await ui('state')).screenshotSessions,1)
     assert.deepEqual(await marker(),shown)
-    const after = await raw()
+    const after = await raw(true)
     const again = (await call('screenshot',{tab})).data
     await ui('settings',{showPointer:false})
     assert.equal(await marker(),null)
     const without = (await call('screenshot',{tab})).data
+    assert.equal((await ui('state')).screenshotSessions,1)
     assert.equal(await marker(),null)
     // Compare every decoded pixel, independent of PNG metadata or compression.
     const diff = (a:string,b:string)=>worker.evaluate(async ({a,b})=>{
@@ -126,6 +132,20 @@ try {
     }
     assert.equal(captured.count,0,'the AI pointer leaked into the screenshot')
     assert.equal(repeat.count,0)
+    await ui('settings',{allowScreenshots:false})
+    assert.equal((await ui('state')).screenshotSessions,0)
+    await assert.rejects(call('screenshot',{tab}),/截图已关闭/)
+    await call('type',{tab,ref:textbox.ref,text:'No debugger'})
+    await call('click',{tab,ref:button.ref})
+    await call('wait',{tab,text:'No debugger'})
+    assert.equal((await ui('state')).screenshotSessions,0)
+    await ui('settings',{allowScreenshots:true})
+    await call('screenshot',{tab})
+    assert.equal((await ui('state')).screenshotSessions,1)
+    await ui('settings',{strict:true})
+    assert.equal((await ui('state')).screenshotSessions,0)
+    await ui('settings',{strict:false})
+    console.log('PASS no debugger on DOM actions, screenshot opt-out and strict mode release')
     await ui('settings',{showPointer:true})
     await call('read',{tab})
     assert.deepEqual(await marker(),shown)

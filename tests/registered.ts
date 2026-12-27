@@ -137,15 +137,25 @@ try {
   await call('browser_select',{...input,ref:getRef('画质'),value:'high'})
   await call('browser_click',{...input,ref:getRef('预览效果')})
   await call('browser_wait',{...input,text:'预览 暖色 high'})
+  assert.equal((await call('browser_status',A)).screenshotSessions,0)
   const screenshot=await call('browser_screenshot',input)
   assert.equal(screenshot.mimeType,'image/png')
   assert.ok(screenshot.data.startsWith('iVBOR'))
+  for(let i=0;i<3;i++){
+    assert.equal((await call('browser_status',A)).screenshotSessions,1)
+    await call('browser_scroll',{...input,deltaY:64})
+    assert.equal((await call('browser_screenshot',input)).mimeType,'image/png')
+  }
+  assert.equal((await call('browser_status',A)).screenshotSessions,1)
+  assert.equal((await call('browser_status',B)).screenshotSessions,0)
+  console.log('PASS no debugger during input, one retained connection across four captures, other profile unaffected')
   const archive=await call('browser_save_article',{...input,folder:'测试'})
   assert.ok(archive.articlePath.startsWith(env.DREAMBROWSER_RESEARCH_DIR))
   assert.match(await readFile(archive.articlePath,'utf8'),/MARKER_START[\s\S]*MARKER_END/)
   assert.equal(archive.imageCount,2)
   assert.equal(archive.codeCount,1)
   await call('browser_close',input)
+  assert.equal((await call('browser_status',A)).screenshotSessions,0)
   assert.ok(await draft.evaluate(()=>document.hasFocus() && document.activeElement?.id==='draft'
     && document.querySelector<HTMLInputElement>('#draft')?.value==='正在输入的草稿'))
   assert.deepEqual(await worker.evaluate(async()=>({

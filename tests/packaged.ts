@@ -25,26 +25,22 @@ const run = await mkdtemp(join(scratch,'unpacked-'))
 try {
   const chromeSession = await launchExtension(extension,run)
   try {
-    const {worker,pages} = chromeSession
+    const {worker,openPanel} = chromeSession
     assert.equal(worker.url,host.allowed_origins[0]+'worker.js')
-    const panelUrl = await worker.evaluate(async () => {
-      if ('dreamTest' in globalThis) throw Error('Unexpected test hook')
-      const panel = chrome.runtime.getURL('panel.html')
-      // This is the foreground extension UI in an otherwise empty, headless
-      // test profile. A never-shown side-panel document can be suspended.
-      await chrome.tabs.create({url:panel,active:true})
-      return panel
-    })
-    await delay(500)
-    const panel = (await pages()).find(p=>p.url===panelUrl)
-    assert.ok(panel)
-    const current = await panel.evaluate(async () => {
+    const panel = await openPanel()
+    assert.equal(await worker.evaluate(()=> 'dreamTest' in globalThis),false)
+    const inspect = () => panel.evaluate(async () => {
       const reply = await chrome.runtime.sendMessage({type:'ui',action:'state'})
       if (!reply.ok) throw Error('Panel state unavailable')
       const {grants,allowedOrigins,strict,allowExport,connected,lastError} = reply.result
       return {title:document.title,grants,allowedOrigins,strict,allowExport,allowAllSites:reply.result.allowAllSites,
         showPointer:reply.result.showPointer,connected,notified:!!lastError}
     })
+    let current = await inspect()
+    for(let i=0;i<60 && !current.connected && !current.notified;i++){
+      await delay(100)
+      current = await inspect()
+    }
     assert.equal(current.title,'DreamBrowser')
     assert.equal(current.strict,false)
     assert.equal(current.allowAllSites,true)

@@ -65,15 +65,8 @@ try {
   const [profile] = await count(1)
   const {worker,pages} = first
   assert.equal(worker.url,'chrome-extension://emdbboikiimgggfpbbcmdmboaedoamgb/worker.js')
-  const panelUrl = await worker.evaluate(async () => {
-    if ('dreamTest' in globalThis) throw Error('Unexpected test hooks')
-    const panel = chrome.runtime.getURL('panel.html')
-    await chrome.tabs.create({url:panel,active:true})
-    return panel
-  })
-  await delay(500)
-  const panel = (await pages()).find(p=>p.url===panelUrl)
-  assert.ok(panel)
+  assert.equal(await worker.evaluate(()=> 'dreamTest' in globalThis),false)
+  const panel = await first.openPanel()
   const ui = async (action:string, args:Args={}) => {
     const reply = await panel.evaluate(message=>chrome.runtime.sendMessage(message),{type:'ui',action,...args})
     assert.ok(reply.ok,action + ': ' + reply.error?.code)

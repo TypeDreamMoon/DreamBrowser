@@ -22,7 +22,10 @@ export class Scope {
 
   async evaluate<T, A = void>(fn: (arg: A) => T | Promise<T>, arg?: A): Promise<T> {
     this.session ??= this.command('Target.attachToTarget', { targetId: this.id, flatten: true })
-      .then(result => result.sessionId)
+      .then(async result => {
+        await this.command('Runtime.runIfWaitingForDebugger', {}, result.sessionId)
+        return result.sessionId
+      })
     const expression = '(' + fn.toString() + ')(' + (arg === undefined ? '' : JSON.stringify(arg)) + ')'
     const { result, exceptionDetails } = await this.command('Runtime.evaluate', {
       expression, returnByValue: true, awaitPromise: true,
@@ -111,7 +114,18 @@ export async function launchExtension(extensionPath: string, run: string, execut
         /^chrome-extension:\/\/[a-p]{32}\/worker\.js$/.test(t.url))
       if (target && (await pages()).length) {
         if (process.env.DREAMBROWSER_MEASURE === '1') console.log('ISOLATED_BROWSER_PID=' + child.pid)
-        return { worker: new Scope(target, command), pages, close }
+        const worker = new Scope(target, command)
+        const openPanel = async () => {
+          const url = new URL('panel.html',target.url).href
+          const { targetId } = await command('Target.createTarget',{url})
+          for(let n=0;n<200;n++) {
+            const panel = (await pages()).find(p=>p.id===targetId && p.url===url)
+            if (panel && await panel.evaluate(()=>document.readyState==='complete')) return panel
+            await delay(75)
+          }
+          throw new Error('Production panel did not finish loading')
+        }
+        return { worker, pages, close, openPanel }
       }
       await delay(100)
     }

@@ -1,6 +1,7 @@
 // Test-only Chromium transport. Playwright emulates focus in every attached page,
 // including inactive tabs. This private pipe leaves visibility and focus untouched.
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -47,6 +48,18 @@ export async function launchExtension(extensionPath: string, run: string, execut
   return launchIsolated(extension, run, executablePath, initialPage, profile)
 }
 
+// Run only in CI's disposable virtual X server. Never touch a user's desktop
+// or pass --load-extension when verifying installation from the Chrome ZIP.
+export async function installChromeZip(zip: string, run: string) {
+  if (process.platform !== 'linux' || process.env.GITHUB_ACTIONS !== 'true' ||
+      !process.env.XAUTHORITY?.includes('xvfb-run.') || !/^:\d+$/.test(process.env.DISPLAY || '')) {
+    throw Error('Requires a fresh CI display created by xvfb-run')
+  }
+  const profile = resolve(run,'profile')
+  await mkdir(profile)
+  return launchIsolated('',run,'google-chrome','about:blank',profile,resolve(zip))
+}
+
 interface IsolatedBrowser {
   worker: Scope
   pages(): Promise<Scope[]>
@@ -56,10 +69,11 @@ interface IsolatedBrowser {
 }
 
 async function launchIsolated(extension:string, run:string, executablePath:string,
-                              initialPage:string, profile:string): Promise<IsolatedBrowser> {
+                              initialPage:string, profile:string, zip?:string): Promise<IsolatedBrowser> {
   const child = spawn(executablePath, [
-    '--headless', '--remote-debugging-pipe', '--user-data-dir=' + profile,
-    '--disable-extensions-except=' + extension, '--load-extension=' + extension,
+    '--remote-debugging-pipe', '--user-data-dir=' + profile,
+    ...(zip ? ['--ozone-platform=x11','--window-position=0,0','--window-size=1000,820','--password-store=basic'] :
+      ['--headless','--disable-extensions-except=' + extension, '--load-extension=' + extension]),
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
     '--disable-component-update', '--disable-sync', '--disable-default-apps', initialPage,
   ], {
@@ -122,6 +136,29 @@ async function launchIsolated(extension:string, run:string, executablePath:strin
   const pages = async () => (await targets()).filter(t => t.type === 'page').map(t => new Scope(t, command))
   try {
     await delay(900)
+    if (zip) {
+      console.log('Testing direct ZIP drop in', (await command('Browser.getVersion')).product)
+      const {targetId} = await command('Target.createTarget',{url:'chrome://extensions/'})
+      let manager: Scope | undefined
+      for (let n=0;n<160;n++) {
+        manager = (await pages()).find(p => p.id===targetId && p.url==='chrome://extensions/')
+        if (manager && await manager.evaluate(()=>!!document.querySelector('extensions-manager')
+          ?.shadowRoot?.querySelector('extensions-toolbar')?.shadowRoot?.querySelector('#devMode'))) break
+        await delay(100)
+      }
+      if (!manager) throw Error('Extensions manager unavailable')
+      await manager.evaluate(()=>{
+        const toggle=document.querySelector('extensions-manager')!.shadowRoot!
+          .querySelector('extensions-toolbar')!.shadowRoot!.querySelector<HTMLInputElement>('#devMode')!
+        if (!toggle.checked) toggle.click()
+      })
+      await delay(900)
+      if (!await manager.evaluate(()=>document.querySelector('extensions-manager')!.shadowRoot!
+        .querySelector('extensions-toolbar')!.shadowRoot!.querySelector<HTMLInputElement>('#devMode')!.checked)) {
+        throw Error('Developer mode unavailable in test profile')
+      }
+      await promisify(execFile)('/usr/bin/python3',['tests/fixtures/drop_zip.py',zip],{timeout:20_000})
+    }
     for (let i = 0; i < 150; i++) {
       const target = (await targets()).find(t => t.type === 'service_worker' &&
         /^chrome-extension:\/\/[a-p]{32}\/worker\.js$/.test(t.url))
@@ -143,7 +180,7 @@ async function launchIsolated(extension:string, run:string, executablePath:strin
           // Only reopen this driver's own disposable profile after a clean exit.
           if (restarted || child.exitCode !== 0) throw Error('Close this test browser before restarting it')
           restarted = true
-          return launchIsolated(extension, run, executablePath, initialPage, profile)
+          return launchIsolated(extension, run, executablePath, initialPage, profile, zip)
         }
         return { worker, pages, close, openPanel, restart }
       }

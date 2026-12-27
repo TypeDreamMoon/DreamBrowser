@@ -5,6 +5,10 @@ Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio �
 - [用户指南与安装](docs/使用指南.md)
 - [本地验收记录](docs/验收.md)
 
+以下界面预览使用模拟任务和示例站点，不反映当前连接状态。
+
+<img src="docs/preview/pages-360.png" width="300" alt="当前网页与授权管理"> <img src="docs/preview/settings-320.png" width="267" alt="深色模式下的权限设置">
+
 ## 数据流
 
 ```text

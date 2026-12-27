@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DreamBrowser</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="#166658"/>
+      <path fill="#a2e6cc" d="M8 6h8a10 10 0 0 1 0 20H8l5-5h3a5 5 0 0 0 0-10h-3v5l-5 5z"/>
+      <path fill="#fff" d="m21 3 1.5 4.5L27 9l-4.5 1.5L21 15l-1.5-4.5L15 9l4.5-1.5z"/>
+    </svg>
+    <h1>DreamBrowser</h1>
+    <button type="button" id="pause" disabled>暂停</button>
+    <button type="button" id="settings" class="quiet" aria-label="设置" title="设置" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+    </button>
+  </header>
+  <div id="status" class="line">
+    <span id="connection" role="status">连接中…</span>
+    <span id="profile" class="truncate"></span>
+    <span id="strictBadge" class="badge" hidden>严格模式</span>
+  </div>
+  <div id="issue" class="notice" hidden>
+    <p id="reason"></p>
+    <button type="button" id="reconnect">重新连接</button>
+  </div>
+  <div id="notice" class="notice line" role="status" hidden>
+    <span id="message"></span>
+    <button type="button" id="dismiss" class="quiet" aria-label="关闭提示">×</button>
+  </div>
+  <nav aria-label="管理">
+    <button id="pages" aria-pressed="true" aria-controls="pagesView">网页</button>
+    <button id="tasks" aria-pressed="false" aria-controls="tasksView">任务<span id="count" hidden></span></button>
+    <button id="sites" aria-pressed="false" aria-controls="sitesView">站点</button>
+  </nav>
+  <main>
+    <section id="pagesView" aria-label="网页">
+      <div class="card current">
+        <div class="line"><h2>当前标签页</h2><span class="badge" id="currentMode">检查中</span></div>
+        <h3 id="title" dir="auto">正在读取标签信息…</h3>
+        <p id="origin" dir="ltr"></p>
+        <div class="buttons">
+          <button id="read" class="primary" disabled>授权只读</button>
+          <button id="control" disabled aria-expanded="false" aria-controls="confirm">授权控制</button>
+        </div>
+        <div id="confirm" hidden>
+          <p>允许 AI 在此页转到后台后点击、输入、滚动和截图。操作可能改变网页内容，请确认这是你信任的页面。</p>
+          <div class="buttons">
+            <button id="decline">取消</button>
+            <button id="accept" class="primary">确认控制</button>
+          </div>
+        </div>
+        <p id="hint"></p>
+      </div>
+      <h2 id="grantTitle">已授权网页</h2>
+      <ul id="grants" aria-labelledby="grantTitle"></ul>
+      <p class="empty" id="noGrants" hidden>还没有授权网页。授权后，即可在 MCP 客户端中让 AI 读取网页。</p>
+      <p class="foot">只读允许提取正文、代码、公式和图片。登录和验证码需要你亲自处理。</p>
+    </section>
+    <section id="tasksView" aria-label="任务" hidden>
+      <h2>进行中</h2>
+      <ul id="running" aria-label="进行中的任务"></ul>
+      <p id="idle" class="empty">当前没有运行中的任务</p>
+      <h2>最近活动</h2>
+      <ul id="recent" aria-label="最近活动"></ul>
+      <p id="noRecent" class="empty">暂无活动记录</p>
+      <p class="foot">暂停会取消进行中的任务。已在网页上完成的操作无法通过取消任务撤回。</p>
+    </section>
+    <section id="sitesView" aria-label="站点" hidden>
+      <form id="siteForm" class="card">
+        <h2>允许后台访问站点</h2>
+        <p>允许 AI 在此站点后台打开、读取和控制新页面，或从这里加载配图。仅读取当前页无需添加站点。</p>
+        <p>站点授权只在本次 Chrome 会话有效，浏览器重启后需重新授权。Chrome 可能保留该站点的扩展权限。</p>
+        <div class="line">
+          <label for="site">站点地址</label>
+          <button type="button" class="quiet" id="fill" hidden>填入当前站点</button>
+        </div>
+        <input type="url" id="site" required placeholder="https://example.com" dir="ltr" spellcheck="false" autocomplete="off" aria-describedby="scope">
+        <p id="scope" aria-live="polite"></p>
+        <button id="allow" class="primary" disabled>允许此站点</button>
+      </form>
+      <h2>已允许的站点</h2>
+      <ul id="origins" aria-label="已允许的站点"></ul>
+      <p id="noOrigins" class="empty">暂无站点授权</p>
+      <p class="foot">移除站点会撤销关联网页的授权，并取消所有进行中的任务。</p>
+    </section>
+    <section id="settingsView" aria-label="设置" hidden>
+      <h2>权限设置</h2>
+      <div class="card">
+        <label class="toggle"><span>严格模式</span><input type="checkbox" role="switch" id="strict" aria-describedby="strictInfo" disabled></label>
+        <p id="strictInfo">开启后仅允许读取，禁止控制、截图、打开、跳转或关闭页面。关闭后会恢复已有的控制授权。</p>
+        <label class="toggle"><span>允许导出到本机</span><input type="checkbox" role="switch" id="allowExport" aria-describedby="exportInfo" disabled></label>
+        <p id="exportInfo">允许 MCP 客户端保存已授权网页的文章和图片。默认目录为 <bdi>J:\Research</bdi>，可由本机配置更改。导出权限只在本次 Chrome 会话有效，浏览器重启后需重新授权。</p>
+        <p>开启严格模式或关闭导出会取消所有进行中的任务。</p>
+      </div>
+      <h2>当前 Chrome 个人资料</h2>
+      <form id="profileForm" class="card">
+        <label for="label">在 MCP 中显示的名称</label>
+        <div class="line">
+          <input type="text" id="label" autocomplete="off" maxlength="40" required>
+          <button id="save" disabled>保存</button>
+        </div>
+        <p>多个个人资料同时在线时，可用下方 ID 指定。</p>
+        <code id="profileId" dir="ltr"></code>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

@@ -4,10 +4,19 @@
 
 Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio 服务。适合在自己的 Chrome 登录状态中授权 AI 阅读和操作后台网页。默认允许打开普通 HTTP 和 HTTPS 网站，默认关闭严格模式。可在「站点」关闭「允许所有网站」，按个人资料恢复指定站点模式。用户桌面输入和自动激活标签不在工具集合中。
 
-- [下载 Windows x64 版本](https://github.com/TypeDreamMoon/DreamBrowser/releases/latest) · [用户指南与安装](docs/使用指南.md)
+- [下载 Chrome 扩展和 Windows x64 完整包](https://github.com/TypeDreamMoon/DreamBrowser/releases/latest) · [用户指南与安装](docs/使用指南.md)
 - [本地验收记录](docs/验收.md)
 
-从 Releases 下载 `DreamBrowser-版本号-win-x64.zip`，校对同名 `.sha256` 文件后解压至固定目录。需要 Chrome 132+、Node.js 22.16+、.NET 8 x64 运行时和 PowerShell 7。无需手动构建或安装 npm 依赖。
+## 选择安装包
+
+| 使用场景 | 从 Releases 下载 | 如何安装 |
+| --- | --- | --- |
+| 首次使用或更新本地宿主 | `DreamBrowser-版本号-win-x64.zip` | 解压至固定目录，按下方说明配置宿主。包中已经包含扩展。 |
+| 宿主已配置，想直接装扩展 | `DreamBrowser-版本号-chrome.zip` | 打开 `chrome://extensions/`，开启「开发者模式」，从文件管理器把 **ZIP 原文件** 拖进页面。若不接受拖放，解压后加载含有 manifest.json 的文件夹。 |
+
+两个包都带独立的 `.sha256` 校验文件。请下载带版本号的附件，GitHub 自动生成的 Source code 是源码。Chrome 扩展包只包含浏览器端的 9 个文件，使用开发者模式加载，未上架 Chrome 应用商店。0.6.2 修复了 Windows 重启后旧连接记录阻塞宿主启动的问题，从旧版升级请使用完整包。
+
+完整运行环境需要 Chrome 132+、Node.js 22.16+、.NET 8 x64 运行时和 PowerShell 7。无需手动构建或安装 npm 依赖。
 
 在解压出的 `DreamBrowser-Windows` 目录中执行以下命令。注册只影响当前 Windows 用户。
 
@@ -85,7 +94,7 @@ if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
 
 ## 自动构建与发版
 
-[Windows CI and Release](.github/workflows/windows.yml) 在分支推送、PR 和手动运行时测试并打包。下载对应 Actions 运行中的 `DreamBrowser-win-x64` 工件可获得 Windows ZIP 与 SHA-256 文件。临时测试资料、测试扩展、源码和 node_modules 不会进入该 ZIP。
+[Windows CI and Release](.github/workflows/windows.yml) 在分支推送、PR 和手动运行时测试并打包。下载对应 Actions 运行中的 `DreamBrowser-win-x64` 工件可获得 Windows 完整包、独立 Chrome 扩展包和各自的 SHA-256 文件。Windows 任务会用两个临时资料验证原生连接。独立的 Ubuntu 任务在一次性 Xvfb 显示器中把真实 ZIP 拖进 Google Chrome 扩展管理页，检查安装后的 ID、版本和面板。测试驱动和测试资料不进入发布包。
 
 只有推送 `vX.Y.Z` 标签才会发布正式 Release。发版前同步 `package.json`、`package-lock.json` 和 `extension/manifest.json` 中的版本号，在目标提交上先通过分支 CI。运行 `& .\scripts\Get-Version.ps1 -Tag vX.Y.Z` 检查实际版本。推送对应标签后，CI 会重新构建和测试，检查安装包及其摘要，并核对远端标签仍指向测试过的提交。已有 Release 不会被覆盖。
 

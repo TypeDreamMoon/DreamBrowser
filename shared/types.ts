@@ -23,6 +23,7 @@ export interface State {
   label: string
   strict: boolean
   allowAllSites: boolean
+  showPointer: boolean
   allowExport: boolean
   paused: boolean
   allowedOrigins: string[]

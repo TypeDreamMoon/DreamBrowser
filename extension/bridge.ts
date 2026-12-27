@@ -34,6 +34,7 @@ export function bridge(session: Session, send: Send) {
       open = false
       session.connected = false
       session.stopAll()
+      void session.clearPointers()
     }
   }
 }

@@ -1,4 +1,5 @@
 import { BrowserError, type Args, type Grant, type Result } from '../shared/types.js'
+import type { Point } from './pointer.js'
 
 type Task =
   | { op: 'snapshot' | 'screenshot' }
@@ -104,7 +105,8 @@ function inDocument(scope: Scope, task: Task): Result {
   if (task.op === 'scroll') {
     const before = window.scrollY
     window.scrollBy({ top: task.deltaY, behavior: 'instant' })
-    return { scrollY: window.scrollY, moved: window.scrollY - before }
+    return { scrollY: window.scrollY, moved: window.scrollY - before,
+      point: { x:innerWidth * .83, y:innerHeight * (task.deltaY > 0 ? .68 : .32) } }
   }
 
   type Entry = { node: WeakRef<HTMLElement>; signature: string }
@@ -206,9 +208,12 @@ function inDocument(scope: Scope, task: Task): Result {
     return failure('STALE_REF', '元素引用已失效，请重新获取快照。')
   }
   if (!current.item.actions.includes(task.op)) return failure('INVALID_ACTION', '此元素不支持该操作。')
+  // Measure before the page's handler can change layout or replace the element.
+  const rect = el.getBoundingClientRect()
+  const point = { x:rect.left + rect.width / 2, y:rect.top + rect.height / 2 }
   if (task.op === 'click') {
     el.click()
-    return { clicked: true }
+    return { clicked: true, point }
   }
   if (task.op === 'type' && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
     if ((el.maxLength >= 0 && task.text.length > el.maxLength) ||
@@ -218,7 +223,7 @@ function inDocument(scope: Scope, task: Task): Result {
     el.value = task.text
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText' }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
-    return { typed: true }
+    return { typed: true, point }
   }
   if (task.op === 'select' && el instanceof HTMLSelectElement) {
     if (!current.item.options?.some(o => o.value === task.value) ||
@@ -228,7 +233,7 @@ function inDocument(scope: Scope, task: Task): Result {
     el.value = task.value
     el.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
-    return { selected: true }
+    return { selected: true, point }
   }
   return failure('INVALID_ACTION', '此元素不支持该操作。')
 }
@@ -400,13 +405,16 @@ async function captureViewport(tabId: number, clip: Args, signal: AbortSignal) {
   }
 }
 
-export async function action(tool: string, grant: Grant, args: Args, signal: AbortSignal): Promise<Result> {
+export async function action(tool: string, grant: Grant, args: Args, signal: AbortSignal,
+                             onPoint?: (point: Point) => void): Promise<Result> {
   signal.throwIfAborted()
   const task = validate(tool, grant, args)
   try {
     if (task.op === 'wait') return await waitForText(grant, task, signal)
     if (task.op === 'snapshot') return await execute(grant, task, signal)
-    return await control(grant, task, signal)
+    const { point, ...result } = await control(grant, task, signal)
+    if (point) onPoint?.(point)
+    return result
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof BrowserError) throw error

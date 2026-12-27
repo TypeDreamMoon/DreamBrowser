@@ -1,6 +1,7 @@
 import { BrowserError, type Args, type Grant, type Result, type State } from '../shared/types.js'
 import { action, detach } from './actions.js'
 import { extract } from './extract.js'
+import { removePointer, showPointer, withoutPointer, type Point } from './pointer.js'
 import { backTab, closeTab, grantTab, navigateTab, openTab, parsePageURL, refreshOwned, verifyTab } from './tabs.js'
 
 const read = new Set(['browser_snapshot', 'browser_wait', 'browser_read', 'browser_find',
@@ -34,7 +35,7 @@ type Running = State['tasks'][number] & { controller: AbortController }
 
 export class Session {
   readonly ready: Promise<void>
-  private identity = {profileId: '', label: '', strict: false, paused: false, allowAllSites: true}
+  private identity = {profileId: '', label: '', strict: false, paused: false, allowAllSites: true, showPointer: true}
   private allowedOrigins: string[] = []
   private allowExport = false
   private grants = new Map<string, Grant>()
@@ -109,10 +110,25 @@ export class Session {
     for (const task of this.running.values()) this.cancel(task.taskId)
   }
 
+  async clearPointers() {
+    await Promise.all([...this.grants.values()].map(g => removePointer(g)))
+  }
+
+  private shouldDraw(g: Grant) {
+    return this.identity.showPointer && !this.identity.paused && this.grants.get(g.id) === g
+  }
+
+  private async display(g: Grant, signal: AbortSignal, point?: Point) {
+    if (!this.shouldDraw(g) || signal.aborted) return
+    await showPointer(g, point)
+    if (!this.shouldDraw(g) || signal.aborted) await removePointer(g)
+  }
+
   private forget(id: string) {
     const grant = this.grants.get(id)
     if (!grant) return
     this.grants.delete(id)
+    void removePointer(grant)
     for (const t of this.running.values()) {
       if (t.tab === id && t.tool !== 'browser_close') this.cancel(t.taskId)
     }
@@ -187,7 +203,7 @@ export class Session {
         return
       }
       case 'settings': {
-        for (const key of ['strict','allowExport','paused','allowAllSites']) {
+        for (const key of ['strict','allowExport','paused','allowAllSites','showPointer']) {
           if (key in m && typeof m[key] !== 'boolean') throw invalid()
         }
         if ('label' in m && (typeof m.label !== 'string' || !m.label.trim() || m.label.length > 40 ||
@@ -206,6 +222,8 @@ export class Session {
         if (changed) this.identity.label = m.label.trim()
         if ('strict' in m) this.identity.strict = m.strict
         if ('paused' in m) this.identity.paused = m.paused
+        if ('showPointer' in m) this.identity.showPointer = m.showPointer
+        if (m.showPointer === false || m.paused) await this.clearPointers()
         if ('allowExport' in m) this.allowExport = m.allowExport
         await chrome.storage.local.set({identity: this.identity})
         await this.save()
@@ -236,6 +254,7 @@ export class Session {
       if (e instanceof BrowserError && ['TAB_CHANGED', 'PERMISSION_DENIED'].includes(e.code)) {
         if (this.grants.get(g.id) === g) {
           this.grants.delete(g.id)
+          void removePointer(g)
           await this.save()
         }
       }
@@ -289,7 +308,9 @@ export class Session {
         throw new BrowserError('TAB_LIMIT', '请先撤销部分授权。')
       const opened = await openTab(args.url, this.scope(), signal)
       signal.throwIfAborted()
-      return this.remember(opened)
+      const page = await this.remember(opened)
+      await this.display(opened, signal)
+      return page
     }
     const g = this.grants.get(args.tab)
     if (!g) throw denied()
@@ -297,6 +318,12 @@ export class Session {
     await this.current(g)
     signal.throwIfAborted()
     if (tool === 'browser_export_check') return { allowed: true }
+    if (tool === 'browser_screenshot') {
+      const result = await withoutPointer(g, () => action(tool, g, args, signal),
+        () => this.shouldDraw(g) && !signal.aborted)
+      await this.current(g)
+      return result
+    }
     if (tool === 'browser_close') {
       await closeTab(g, signal)
       this.forget(g.id)
@@ -308,18 +335,25 @@ export class Session {
         : await navigateTab(g, args.url, this.scope(), signal)
       signal.throwIfAborted()
       if (this.grants.get(g.id) !== g) throw denied()
-      return this.remember(next)
+      const page = await this.remember(next)
+      await this.display(next, signal)
+      return page
     }
     const reader = tool === 'browser_view_image' ? 'browser_image' : tool
+    let point: Point | undefined
     const result = extraction.has(reader) ? await extract(reader, g, args, signal, this.scope())
-      : await action(tool, g, args, signal)
+      : await action(tool, g, args, signal, p => { point = p })
     signal.throwIfAborted()
     if (tool === 'browser_click' && g.owned) {
       const next = await refreshOwned(g, signal)
       signal.throwIfAborted()
       if (this.grants.get(g.id) !== g) throw denied()
       await this.remember(next)
-    } else await this.current(g)
+      await this.display(next, signal, next.documentId === g.documentId ? point : undefined)
+    } else {
+      await this.current(g)
+      if (tool !== 'browser_image') await this.display(g, signal, point)
+    }
     return result
   }
 }

@@ -46,9 +46,11 @@ function requireOwned(grant: Grant) {
   if (grant.mode !== 'control') throw new BrowserError('CONTROL_REQUIRED', '此操作需要控制权限。');
 }
 
-function requireBackground(tab: chrome.tabs.Tab) {
+// Closing the tab being watched would switch Chrome to a different page.
+// Keep this guard only for removal, including failed-open cleanup.
+function requireSafeToClose(tab: chrome.tabs.Tab) {
   if (tab.active !== false || tab.highlighted || tab.pinned || (tab.splitViewId ?? -1) >= 0) {
-    throw new BrowserError('TAB_ACTIVE', '已停止操作使用中、选中、并排显示或固定的标签。');
+    throw new BrowserError('TAB_ACTIVE', '已保留正在查看、选中、并排显示或固定的标签。');
   }
 }
 
@@ -107,17 +109,17 @@ export async function verifyTab(grant: Grant): Promise<Grant> {
   return { ...grant, ...page };
 }
 
-async function verifyBackground(grant: Grant) {
+async function verifyOwnedTab(grant: Grant, intent: 'navigate' | 'close') {
   requireOwned(grant);
-  if (grant.groupId !== undefined) {
+  if (grant.groupId !== undefined && grant.groupId >= 0) {
     const group = await chromeCall(() => chrome.tabGroups.get(grant.groupId!),
       'TAB_CHANGED', '标签组已不可用，请重新授权。');
     if (group.windowId !== grant.windowId || group.shared) throw changed();
   }
   const tab = await getTab(grant.tabId, grant);
-  requireBackground(tab);
+  if (intent === 'close') requireSafeToClose(tab);
   const { current } = await inspect(tab, grant, grant);
-  requireBackground(current);
+  if (intent === 'close') requireSafeToClose(current);
 }
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
@@ -140,14 +142,12 @@ async function waitForPage(target: Target, origin: string, signal?: AbortSignal,
   while (Date.now() < until) {
     signal?.throwIfAborted();
     const tab = await getTab(target.tabId, target);
-    requireBackground(tab);
     if (tab.pendingUrl || tab.status !== 'complete') {
       loading = true;
     } else if (!previous || loading || tab.url !== previous.url) {
       if (readyURL(tab).origin !== origin) throw denied();
-      const { current, page } = await inspect(tab, target);
+      const { page } = await inspect(tab, target);
       if (previous && page.url === previous.url && page.documentId === previous.documentId) throw changed();
-      requireBackground(current);
       signal?.throwIfAborted();
       return page;
     }
@@ -183,7 +183,6 @@ export async function openTab(raw: string, allowedOrigins: SiteScope, signal?: A
     'TAB_UNAVAILABLE', '无法新建后台标签。');
   const tabId = created.id;
   if (tabId === undefined || created.windowId !== windowId || created.incognito) throw changed();
-  requireBackground(created);
   let groupId = created.groupId;
   try {
     signal?.throwIfAborted();
@@ -193,7 +192,9 @@ export async function openTab(raw: string, allowedOrigins: SiteScope, signal?: A
       signal?.throwIfAborted();
       const pending = await getTab(tabId);
       if (pending.windowId !== windowId || pending.groupId !== groupId) throw changed();
-      requireBackground(pending);
+      // The user can start watching before grouping finishes. Do not move a
+      // selected page into a collapsed group or alter a pinned/split layout.
+      if (pending.active || pending.highlighted || pending.pinned || (pending.splitViewId ?? -1) >= 0) return;
       const group = await chromeCall(() => groupTab(tabId, windowId), 'TAB_UNAVAILABLE', '无法建立后台标签组。');
       groupId = group.id;
       if (group.created) {
@@ -212,7 +213,7 @@ export async function openTab(raw: string, allowedOrigins: SiteScope, signal?: A
     // untouched. Never close a redirect, an active tab or a tab moved by hand.
     try {
       const tab = await getTab(tabId, { tabId, windowId, groupId, owned: true });
-      requireBackground(tab);
+      requireSafeToClose(tab);
       if ((tab.pendingUrl || tab.url) === url.href && tab.lastAccessed === created.lastAccessed) {
         await chrome.tabs.remove(tabId);
       }
@@ -230,11 +231,11 @@ async function navigate(grant: Grant, raw: string, allowedOrigins: SiteScope, ba
   signal?.throwIfAborted();
   requireOwned(grant);
   const url = await destination(raw, allowedOrigins);
-  await verifyBackground(grant);
+  await verifyOwnedTab(grant, 'navigate');
   signal?.throwIfAborted();
   if (url.href === grant.url) return grant;
   await chromeCall(() => chrome.tabs.update(grant.tabId, { url: url.href }),
-    'TAB_UNAVAILABLE', '无法在后台导航该标签。');
+    'TAB_UNAVAILABLE', '无法导航该标签。');
   const page = await waitForPage(grant, url.origin, signal, grant);
   const history = back ? grant.history!.slice(0, -1) : historyAfter(grant, page.url);
   return { ...grant, ...page, history };
@@ -262,7 +263,7 @@ export async function refreshOwned(grant: Grant, signal?: AbortSignal): Promise<
 
 export async function closeTab(grant: Grant, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
-  await verifyBackground(grant);
+  await verifyOwnedTab(grant, 'close');
   signal?.throwIfAborted();
   await chromeCall(() => chrome.tabs.remove(grant.tabId), 'TAB_UNAVAILABLE', '无法关闭该后台标签。');
 }

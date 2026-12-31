@@ -189,7 +189,31 @@ test('navigation and back preserve the handle, recheck permissions and never act
   assert.deepEqual(state.removals, [4]);
 });
 
-test('rejects read mode, shared screen, user takeover and movement before mutations', async t => {
+test('watching an owned tab during load, click, navigation or back does not interrupt it', async t => {
+  const state = browser(t);
+  state.afterGroup = () => { state.tab.active = state.tab.highlighted = true; };
+  const grant = await openTab(start,[origin]);
+  const refreshed = await refreshOwned(grant);
+  const moved = await navigateTab(refreshed,next,[origin]);
+  const back = await backTab(moved,[origin]);
+  assert.equal(back.id,grant.id);
+  assert.deepEqual(state.updates,[{ url: next }, { url: start }]);
+  assert.equal(state.tab.active,true);
+  await assert.rejects(closeTab(back),code('TAB_ACTIVE'));
+  assert.deepEqual(state.removals,[]);
+});
+
+test('early viewing keeps the newly opened page in place with a valid grant', async t => {
+  const state = browser(t);
+  state.tab.active = state.tab.highlighted = true;
+  const grant = await openTab(start,[origin]);
+  assert.equal(grant.groupId,-1);
+  assert.deepEqual(state.groupNames,[]);
+  assert.equal((await navigateTab(grant,next,[origin])).url,next);
+  assert.deepEqual(state.removals,[]);
+});
+
+test('rejects read-only or moved targets and does not close watched or protected tabs', async t => {
   const state = browser(t);
   const grant = await openTab(start, [origin]);
   await assert.rejects(closeTab({ ...grant, mode: 'read' }), code('CONTROL_REQUIRED'));
@@ -211,7 +235,7 @@ test('rejects read mode, shared screen, user takeover and movement before mutati
   await assert.rejects(navigateTab(grant, next, [origin]), code('TAB_CHANGED'));
   state.tab.windowId--;
   state.afterProbe = () => { state.tab.active = true; };
-  await assert.rejects(navigateTab(grant, next, [origin]), code('TAB_ACTIVE'));
+  await assert.rejects(closeTab(grant), code('TAB_ACTIVE'));
   assert.deepEqual(state.removals, []);
   assert.deepEqual(state.updates, []);
 });

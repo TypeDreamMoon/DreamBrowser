@@ -62,10 +62,6 @@ function inDocument(scope: Scope, task: Task): Result {
   if (location.href !== scope.url || location.origin !== scope.origin || window !== window.top) {
     return failure('STALE_DOCUMENT', '页面已变化，请重新授权。')
   }
-  if (task.op !== 'snapshot' && task.op !== 'wait' && !document.hidden) {
-    return failure('ACTIVE_TAB', '目标页面正在显示，已停止后台操作。')
-  }
-
   // aria-hidden affects accessibility only. It cannot be trusted to mask a
   // password prompt or an embedded page in a pixel capture.
   const visible = (el: Element) => {
@@ -303,11 +299,10 @@ function checkSession(signal: AbortSignal, session?: Session) {
   if (session?.closed) throw new BrowserError('DEBUGGER_DETACHED', '后台连接已断开，请重新确认授权。')
 }
 
-async function background(grant: Grant) {
+// Watching the granted tab is allowed. Always identify it by the grant,
+// never by whichever tab happens to be active when the request runs.
+async function verifyTarget(grant: Grant) {
   const tab = await chrome.tabs.get(grant.tabId)
-  if (tab.active !== false || tab.highlighted || tab.pinned || (tab.splitViewId ?? -1) >= 0) {
-    throw new BrowserError('ACTIVE_TAB', '目标标签正在使用、选中、并排显示或固定，已停止操作。')
-  }
   if (tab.id !== grant.tabId || tab.windowId !== grant.windowId || tab.incognito || tab.frozen ||
       tab.discarded || tab.url !== grant.url || tab.status !== 'complete' || tab.pendingUrl ||
       (grant.owned && tab.groupId !== grant.groupId)) {
@@ -316,7 +311,7 @@ async function background(grant: Grant) {
 }
 
 async function execute(grant: Grant, task: Task, signal: AbortSignal, session?: Session): Promise<Result> {
-  if (session) await background(grant)
+  if (session) await verifyTarget(grant)
   checkSession(signal, session)
   const { tabId, documentId, id, url, origin, owned } = grant
   const [frame] = await chrome.scripting.executeScript({
@@ -373,7 +368,7 @@ function waitForText(grant: Grant, task: Extract<Task, { op: 'wait' }>, signal: 
 async function control(grant: Grant, task: Task, signal: AbortSignal): Promise<Result> {
   if (grant.mode !== 'control') throw new BrowserError('CONTROL_REQUIRED', '需要页面控制授权。')
   const { tabId } = grant
-  await background(grant)
+  await verifyTarget(grant)
   signal.throwIfAborted()
   // DOM interaction needs only the already authorized isolated world. Check
   // screenshot eligibility before attaching so a refused request shows no banner.

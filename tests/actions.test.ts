@@ -163,23 +163,31 @@ test('login, verification and sensitive forms fail closed, including after a sna
   assert.ok(!calls.includes('Page.captureScreenshot'))
 })
 
-test('reject active or changed tab before attach and recheck after attach', async t => {
-  const { call, calls, tab, debuggerAPI, document } = fixture(t)
-  tab.active = true
-  await assert.rejects(call('scroll', { deltaY: 40 }), { code: 'ACTIVE_TAB' })
-  tab.active = false
+test('a viewer may watch an authorized target without interrupting controls or screenshots', async t => {
+  const { call, calls, tab, document } = fixture(t, '<input aria-label="Search"><button>Preview</button>')
+  Object.defineProperty(document, 'hidden', { value: false })
+  Object.assign(tab, {active:true, highlighted:true, splitViewId:1, pinned:true})
+  const [input, button] = (await call('snapshot')).elements
+  await call('type', {ref:input.ref,text:'visible'})
+  assert.equal(document.querySelector('input')?.value,'visible')
+  assert.equal((await call('click',{ref:button.ref})).clicked,true)
+  assert.equal((await call('scroll',{deltaY:40})).moved,40)
+  assert.ok(!calls.includes('attach'))
+  assert.equal((await call('screenshot')).mimeType,'image/png')
+  assert.equal(calls.filter(c => c === 'attach').length,1)
+  await assert.rejects(call('scroll',{deltaY:40},{...grant,mode:'read'}),{code:'CONTROL_REQUIRED'})
+})
+
+test('reject a changed tab before attach and recheck identity after attach', async t => {
+  const { call, calls, tab, debuggerAPI } = fixture(t)
   tab.url += '#new'
   await assert.rejects(call('screenshot'), { code: 'TAB_CHANGED' })
   assert.equal(calls.length, 0)
   tab.url = grant.url
   const attach = debuggerAPI.attach
-  debuggerAPI.attach = async target => { await attach(target); tab.active = true }
-  await assert.rejects(call('screenshot'), { code: 'ACTIVE_TAB' })
+  debuggerAPI.attach = async target => { await attach(target); tab.windowId++ }
+  await assert.rejects(call('screenshot'), { code: 'TAB_CHANGED' })
   assert.deepEqual(calls, ['screenshot','attach', 'detach'])
-  debuggerAPI.attach = attach
-  tab.active = false
-  Object.defineProperty(document, 'hidden', { value: false })
-  await assert.rejects(call('screenshot'), { code: 'ACTIVE_TAB' })
   assert.ok(!calls.includes('Page.captureScreenshot'))
 })
 
@@ -190,7 +198,9 @@ test('screenshots are target-only and discarded if the tab changes during captur
     'Page.stopScreencast', 'screenshot'])
   const capture = debuggerAPI.sendCommand
   debuggerAPI.sendCommand = async (...args) => { tab.active = true; return capture(...args) }
-  await assert.rejects(call('screenshot'), { code: 'ACTIVE_TAB' })
+  assert.equal((await call('screenshot')).mimeType,'image/png')
+  debuggerAPI.sendCommand = async (...args) => { tab.url += '#navigated'; return capture(...args) }
+  await assert.rejects(call('screenshot'), { code: 'TAB_CHANGED' })
   assert.equal(calls.at(-1), 'detach')
 })
 

@@ -132,6 +132,24 @@ try {
     }
     assert.equal(captured.count,0,'the AI pointer leaked into the screenshot')
     assert.equal(repeat.count,0)
+    // The viewer brings the authorized page to the foreground. Capture the
+    // same pixels there with and without the pointer, reusing the session.
+    await worker.evaluate(async id=>{await chrome.tabs.update(id,{active:true})},grant.tabId)
+    await delay(350)
+    assert.ok(await target.evaluate(()=>document.hasFocus() && !document.hidden))
+    const watchedBase = (await call('screenshot',{tab})).data
+    await ui('settings',{showPointer:true})
+    await call('click',{tab,ref:button.ref})
+    await delay(750)
+    assert.deepEqual(await marker(),shown)
+    const watchedRaw = await raw(true)
+    const watched = (await call('screenshot',{tab})).data
+    assert.deepEqual(await marker(),shown)
+    assert.ok((await diff(watchedRaw,watchedBase)).count>250)
+    const delta = await diff(watched,watchedBase)
+    assert.equal(delta.count,0)
+    assert.equal((await ui('state')).screenshotSessions,1)
+    console.log('PASS visible page: marker restored, changed screenshot pixels',delta.count,'of',delta.pixels)
     await ui('settings',{allowScreenshots:false})
     assert.equal((await ui('state')).screenshotSessions,0)
     await assert.rejects(call('screenshot',{tab}),/截图已关闭/)

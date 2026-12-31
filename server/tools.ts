@@ -54,21 +54,21 @@ define('browser_profiles', '仅列出已连接的 Chrome 个人资料及其 ID�
 define('browser_status', '查看所选个人资料的权限、运行状态与任务 ID。', profile, 'read');
 define('browser_tabs', '仅列出已授权的标签，返回 tab、标题、网址、权限模式和是否由工具创建。', profile, 'read');
 define('browser_open', '在允许的站点后台打开新标签，返回新授权的 tab。严格模式禁用。', { ...profile, url }, 'add');
-define('browser_close', '关闭工具创建的后台标签。', page, 'change');
-define('browser_navigate', '将工具创建的后台标签导航至允许的站点。', { ...page, url }, 'change');
-define('browser_back', '在工具创建的后台标签中重新加载上次工具导航前的网址，不读取浏览器历史。', page, 'change');
+define('browser_close', '仅关闭工具创建的后台标签。保留用户正在查看、选中、并排显示或固定的标签。', page, 'change');
+define('browser_navigate', '将工具创建的标签导航至允许的站点。用户可以留在此页观看。', { ...page, url }, 'change');
+define('browser_back', '在工具创建的标签中重新加载上次工具导航前的网址，不读取浏览器历史。', page, 'change');
 define('browser_snapshot', '只读列出页面元素及可用操作和引用。页面变化后请重新获取。', page, 'read');
-define('browser_click', '在获准控制的后台标签中点击指定元素。仅执行用户明确授权的操作。', element, 'change');
-define('browser_type', '在获准控制的后台标签中填写普通字段。禁止填写登录信息、验证码或其他秘密。', {
+define('browser_click', '在获准控制的标签中点击指定元素。用户可以观看。仅执行用户明确授权的操作。', element, 'change');
+define('browser_type', '在获准控制的标签中填写普通字段。禁止填写登录信息、验证码或其他秘密。', {
   ...element, text: z.string().max(4096).describe('要填入的文本，空串清空。'),
 }, 'change');
-define('browser_select', '在获准控制的后台标签中选择下拉项。', {
+define('browser_select', '在获准控制的标签中选择下拉项。', {
   ...element, value: z.string().max(1024).describe('snapshot 中的选项值。'),
 }, 'change');
-define('browser_scroll', '滚动获准控制的后台页面，可用于触发懒加载。', {
+define('browser_scroll', '滚动获准控制的页面，可用于触发懒加载。', {
   ...page, deltaY: z.int().min(-5000).max(5000).refine(v => v !== 0).describe('非零像素数，正数向下。'),
 }, 'change');
-define('browser_screenshot', '截取获准控制的后台页面并返回 PNG 图片。', page, 'read');
+define('browser_screenshot', '截取获准控制的目标页面并返回 PNG 图片。目标可以在前台或后台。', page, 'read');
 define('browser_wait', '等待授权页面出现给定文本，默认等待 5000 毫秒。', {
   ...page, text, timeoutMs: z.int().min(1).max(30000).optional(),
 }, 'read');

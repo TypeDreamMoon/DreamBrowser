@@ -16,7 +16,7 @@ const names: Record<string, string> = {
   save_article: '保存文章', save_image: '保存图片', view_image: '查看配图', cancel: '取消任务',
 }
 const failures: Record<string, string> = {
-  ACTIVE_TAB: '标签正在使用', TAB_ACTIVE: '标签正在使用', TAB_BUSY: '标签忙碌', TAB_CHANGED: '标签已更改',
+  TAB_ACTIVE: '已保留正在查看的标签', TAB_BUSY: '标签忙碌', TAB_CHANGED: '标签已更改',
   TAB_DENIED: '请重新授权', TAB_UNAVAILABLE: '标签不可用', TAB_LIMIT: '授权页已达上限', PAUSED: '已暂停',
   PERMISSION_DENIED: '缺少网站权限', ORIGIN_DENIED: '站点未授权', CONTROL_REQUIRED: '需要控制授权',
   STRICT_MODE: '严格模式已阻止', EXPORT_DENIED: '未允许导出', USER_ACTION_REQUIRED: '需要你接手',
@@ -130,7 +130,7 @@ export function startPanel(doc: Document, api: PanelApi) {
       : state.paused ? '已暂停，恢复后可授权当前页。'
       : !origin ? '请在普通 HTTP 或 HTTPS 网页上点击工具栏的 DreamBrowser 图标。'
       : state.strict ? '严格模式下只可读取。'
-      : grant?.mode === 'control' ? '切换到其他标签后，AI 才能在后台操作此页。'
+      : grant?.mode === 'control' ? '你可以留在此页观看 AI 操作，也可以切到其他标签。需要接手时请点「暂停」。'
       : '授权仅适用于此页。刷新或跳转后可能需要重新授权。'
   }
 
@@ -285,7 +285,7 @@ export function startPanel(doc: Document, api: PanelApi) {
         throw new PanelError('当前页面已改变，请重新确认授权。')
       }
       return send('grant', { tabId: target!.id, mode })
-    }, mode === 'read' ? '此页已授权只读。' : '此页已授权后台控制。')
+    }, mode === 'read' ? '此页已授权只读。' : '此页已授权控制。')
   }
   button('read').onclick = () => grant('read')
   button('control').onclick = () => confirmControl(el('confirm').hidden)

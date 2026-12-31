@@ -34,7 +34,7 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
       switch (action) {
         case 'state': break
         case 'settings': Object.assign(state, args); break
-        case 'grant': state.grants = [{ ...page, mode: args.mode as Grant['mode'] }]; break
+        case 'grant': state.grants = [{ ...page, tabId: Number(args.tabId), mode: args.mode as Grant['mode'] }]; break
         case 'revoke': state.grants = []; break
         case 'allowOrigin': state.allowedOrigins.push(String(args.origin)); break
         case 'removeOrigin': state.allowedOrigins = []; break
@@ -118,6 +118,7 @@ test('control confirmation is tied to the same active tab and location', async t
   await click('control')
   await click('accept')
   assert.deepEqual(messages, [{ type: 'ui', action: 'grant', tabId: 8, mode: 'control' }])
+  assert.match(get('hint').textContent!, /留在此页观看/)
   await click('read')
   assert.equal(messages.at(-1)?.mode, 'read')
 })
@@ -217,7 +218,7 @@ test('tasks can be cancelled by opaque id and reconnection is explicit', async t
   assert.equal(get('issue').hidden, true)
   await click('tasks')
   assert.match(get('running').textContent!, /读取正文/)
-  assert.match(get('recent').textContent!, /标签正在使用 · TAB_ACTIVE/)
+  assert.match(get('recent').textContent!, /已保留正在查看的标签 · TAB_ACTIVE/)
   assert.match(get('recent').textContent!, /查看配图.*需要你接手 · USER_ACTION_REQUIRED/)
   const cancel = get('running').querySelector('button')!
   await panel.refresh()

@@ -156,6 +156,30 @@ try {
     events:(globalThis as any).focusEvents
   })),{active:workId,events:[]})
   console.log('PASS registered path: read, type, select, click, wait, screenshot, export, close. No work tab switch.')
+  // Simulate the viewer choosing a page in this disposable Chrome profile.
+  // Exercise the actual shipping worker through MCP with no test hooks.
+  const watchUrl = url + '?view=foreground'
+  const watched = await call('browser_open',{...A,url:watchUrl})
+  const watchId = (await ui('state')).grants.find((g:Args)=>g.id===watched.tab).tabId
+  const watch = {...A,tab:watched.tab}
+  const visibleElements = (await call('browser_snapshot',watch)).elements
+  const watchedRef = (name:string)=>visibleElements.find((item:Args)=>item.name===name).ref
+  await worker.evaluate(async id=>{await chrome.tabs.update(id,{active:true})},watchId)
+  const page = (await pages()).find(p=>p.url===watchUrl)!
+  for(let i=0;i<60 && !await page.evaluate(()=>document.hasFocus() && !document.hidden);i++)await delay(50)
+  assert.ok(await page.evaluate(()=>document.hasFocus() && !document.hidden))
+  await call('browser_type',{...watch,ref:watchedRef('色调'),text:'前台观看'})
+  await call('browser_select',{...watch,ref:watchedRef('画质'),value:'high'})
+  await call('browser_click',{...watch,ref:watchedRef('预览效果')})
+  await call('browser_wait',{...watch,text:'预览 前台观看 high'})
+  assert.equal((await call('browser_screenshot',watch)).mimeType,'image/png')
+  assert.ok((await call('browser_scroll',{...watch,deltaY:220})).moved>0)
+  await call('browser_close',watch,'TAB_ACTIVE')
+  assert.ok(await page.evaluate(()=>document.hasFocus() && !document.hidden))
+  assert.deepEqual(await worker.evaluate(()=>(globalThis as any).focusEvents),['tab'])
+  await worker.evaluate(async id=>{await chrome.tabs.update(id,{active:true})},workId)
+  await call('browser_close',watch)
+  console.log('PASS registered path: foreground controls while watching, no automatic switch, active close refused')
   await second.close()
   second=undefined
   await count(1)

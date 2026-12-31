@@ -163,6 +163,9 @@ async function checkScreenshot(worker: Scope, target: Scope, image: Result) {
 
 async function exercise(context: Awaited<ReturnType<typeof launchExtension>>, origin: string, research: string) {
   const { worker, pages } = context
+  // Wait until Chrome has initialized the isolated worker before using the
+  // tabs/windows APIs. The DevTools target can appear before its module runs.
+  await eventually(async () => await worker.evaluate(()=>!!(globalThis as TestScope).dreamTest) || undefined, 'test worker')
   const { call, dispatch, ui } = connect(worker)
   const work = await eventually(async () => (await pages()).find(page => page.url === origin + '/work'), 'work page')
   const checkFocus = await observeFocus(worker, work)
@@ -333,12 +336,14 @@ async function exercise(context: Awaited<ReturnType<typeof launchExtension>>, or
   await ui('revoke', { id: read })
   await assert.rejects(call('browser_read', { tab: read }), { code: 'TAB_DENIED' })
   const control = await authorize('control')
-  await assert.rejects(call('browser_screenshot', { tab: control }), { code: 'ACTIVE_TAB' })
+  expectPng(await call('browser_screenshot', { tab: control }))
   await assert.rejects(call('browser_close', { tab: control }), { code: 'NOT_OWNED' })
   await assert.rejects(call('browser_navigate', { tab: control, url }), { code: 'NOT_OWNED' })
   assert.equal(await work.evaluate(() => location.href), origin + '/work')
   await ui('settings', { strict: true })
   assert.equal((await call('browser_status')).strict, true)
+  await assert.rejects(call('browser_scroll', { tab: control, deltaY: 75 }), { code: 'STRICT_MODE' })
+  await assert.rejects(call('browser_screenshot', { tab: control }), { code: 'STRICT_MODE' })
   await assert.rejects(call('browser_open', { url }), { code: 'STRICT_MODE' })
   await ui('settings', { strict: false, paused: true })
   await assert.rejects(call('browser_read', { tab: control }), { code: 'PAUSED' })
@@ -394,6 +399,36 @@ async function exercise(context: Awaited<ReturnType<typeof launchExtension>>, or
   assert.ok(await cPage.evaluate(() => !document.hidden && document.hasFocus()))
   assert.ok(await work.evaluate(() => document.hidden && !document.hasFocus()))
   console.log('PASS user A → C while B worked, only the simulated user switch recorded', result)
+
+  // Simulate the viewer switching to the target after the snapshot. The
+  // original refs, document grant and pointer must still work in the foreground.
+  const watched = await call('browser_open', { url })
+  const watchedTab = watched.tab
+  const watchId = (await ui('state')).grants.find(g => g.id === watchedTab)!.tabId
+  const view = await eventually(async () => (await pages()).find(page => page.url === url), 'watched page')
+  const elements = (await call('browser_snapshot', {tab:watchedTab})).elements
+  const ref = (name:string) => elements.find((e:Result) => e.name === name).ref
+  await worker.evaluate(async id => { await chrome.tabs.update(id, {active:true}) },watchId)
+  await eventually(async () => (await view.evaluate(() => !document.hidden && document.hasFocus())) || undefined,'visible target')
+  const onTarget = (name:string, args:Args={}) => call('browser_'+name,{tab:watchedTab,...args})
+  await onTarget('type',{ref:ref('色调'),text:'可见操作'})
+  await onTarget('select',{ref:ref('画质'),value:'high'})
+  await onTarget('click',{ref:ref('预览效果')})
+  await onTarget('wait',{text:'预览 可见操作 high'})
+  assert.ok(await view.evaluate(() => !!document.querySelector('[data-dreambrowser-pointer]')))
+  await checkScreenshot(worker,view,await onTarget('screenshot'))
+  assert.ok((await onTarget('scroll',{deltaY:280})).moved>0)
+  assert.equal((await onTarget('navigate',{url:origin+'/second'})).tab,watchedTab)
+  assert.match((await onTarget('read')).markdown,/第二页/)
+  assert.equal((await onTarget('back')).url,url)
+  await assert.rejects(onTarget('close'),{code:'TAB_ACTIVE'})
+  assert.ok(await view.evaluate(()=>!document.hidden && document.hasFocus()))
+  const watchedSwitches = await worker.evaluate(()=>(globalThis as TestScope).focusLog)
+  assert.deepEqual(watchedSwitches,['activated:'+cId,'activated:'+watchId])
+  await worker.evaluate(async id=>{await chrome.tabs.update(id,{active:true})},cId)
+  await assert.rejects(onTarget('click',{ref:ref('预览效果')}),{code:'STALE_REF'})
+  assert.equal((await onTarget('close')).closed,true)
+  console.log('PASS user watches typing, selection, click, screenshot, scroll, navigation and back without an unexpected switch')
   if (screenshotFailure) throw screenshotFailure
 }
 

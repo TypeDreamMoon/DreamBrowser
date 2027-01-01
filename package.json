@@ -1,7 +1,7 @@
 {
   "name": "dreambrowser",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Windows Chrome extension and local MCP server for scoped background browsing",
   "type": "module",
   "engines": {

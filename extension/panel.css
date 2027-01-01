@@ -128,6 +128,7 @@ input:not([type=checkbox]), #allow { width: 100% }
 .path-field input { flex: 1; font-size: 12px; min-width: 0; padding-inline: 9px }
 .path-field button { font-size: 12px; padding: 7px 10px }
 #mediaView .buttons { margin-bottom: 0 }
+.speech strong { font-size: 14px }
 #pathStatus, #speechMessage { color: var(--accent) }
 #pathStatus:empty, #speechMessage:empty { display: none }
 #pathStatus.failed, #speechMessage.failed { color: var(--danger) }

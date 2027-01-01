@@ -35,7 +35,7 @@ async function verifyDirectory(path: string) {
 }
 
 // Check every existing ancestor before creating a child, including the configured root.
-async function ensureDirectory(path: string) {
+export async function ensureDirectory(path: string) {
   const base = parse(path).root
   let current = base
   await verifyDirectory(base)

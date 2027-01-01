@@ -1,7 +1,8 @@
-import {access,readFile,stat,unlink,writeFile} from 'node:fs/promises'
-import {dirname,isAbsolute,join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {readFile,stat,unlink,writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
 import {BrowserError} from '../shared/types.js'
+import {speechTools} from './media-path.js'
+export {speechTools} from './media-path.js'
 import {mediaRun} from './video-process.js'
 import {localInput,movie} from './video-download.js'
 
@@ -12,20 +13,6 @@ export type AudioAnalysis={
   duration:number; peakDbFS:number|null; rmsDbFS:number|null; quietSeconds:number
   loudest:Array<{start:number;rmsDbFS:number}>; segments:Segment[]; languages:string[]
   transcribed:boolean
-}
-
-export async function speechTools() {
-  const folder=join(dirname(fileURLToPath(import.meta.url)),'speech')
-  const cli=process.env.DREAMBROWSER_WHISPER || join(folder,process.platform==='win32'?'whisper-cli.exe':'whisper-cli')
-  const model=process.env.DREAMBROWSER_WHISPER_MODEL || join(folder,'ggml-small-q5_1.bin')
-  try {
-    if(process.platform==='win32' && !/\.exe$/i.test(cli))throw Error()
-    for(const path of [cli,model]){
-      if(!isAbsolute(path) || /^[/\\]{2}/.test(path) || !(await stat(path)).isFile())throw Error()
-      await access(path)
-    }
-  } catch {throw new BrowserError('WHISPER_MISSING','本机未找到 whisper-cli 和模型，请先执行 DreamBrowser.ps1 -Action InstallSpeech 或配置本地路径。')}
-  return {cli,model}
 }
 
 function wav(pcm:Buffer) {
@@ -80,8 +67,9 @@ function db(power:number) {
 
 // Decode bounded PCM windows, never retain the entire soundtrack in memory.
 export async function analyzeAudio(ffmpeg:string,cwd:string,duration:number,signal:AbortSignal,
-                                   transcribe:boolean,language:string,onProgress:(done:number,total:number)=>void) {
-  const tools=transcribe?await speechTools():undefined
+                                   transcribe:boolean,language:string,onProgress:(done:number,total:number)=>void,
+                                   modelDir='') {
+  const tools=transcribe?await speechTools(modelDir,signal):undefined
   const out:AudioAnalysis={duration:0,peakDbFS:null,rmsDbFS:null,quietSeconds:0,loudest:[],segments:[],languages:[],transcribed:transcribe}
   const total=Math.ceil(duration/chunkSeconds)
   onProgress(0,total)

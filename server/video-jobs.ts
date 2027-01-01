@@ -1,12 +1,12 @@
 import {randomUUID} from 'node:crypto'
-import {BrowserError,type Args,type Result} from '../shared/types.js'
+import {BrowserError,type Args,type Result,type MediaOptions} from '../shared/types.js'
 import {videoSource,type VideoSource} from '../shared/video-source.js'
 import {mediaBinaries,type Binaries} from './video-process.js'
 import {downloadVideo,inspectVideo,type VideoMeta,type Quality} from './video-download.js'
 import {detailFrame,storyboard,type Overview} from './video-frames.js'
 import {workspace,saveVideo} from './video-store.js'
 import {importVideo} from './video-input.js'
-import {analyzeAudio,speechTools,type AudioAnalysis} from './video-audio.js'
+import {analyzeAudio,type AudioAnalysis} from './video-audio.js'
 
 export type VideoReply={data:Result; images?:Buffer[]}
 type Call=(profileId:string,tool:string,args:Args,signal:AbortSignal)=>Promise<Result>
@@ -14,6 +14,7 @@ type Phase='downloading'|'probing'|'sampling'|'audio'|'transcribing'|'ready'|'fa
 type Input = VideoSource | {site:'local'; id:string; url:string}
 type Job={
   id:string; profile:string; tab?:string; source:Input; bins:Binaries
+  options:MediaOptions
   audio?:AudioAnalysis; speechOnly:boolean; transcribe:boolean; language:string
   stage:Phase; started:number; bytes:number; completed:number; total:number
   controller:AbortController; work:Promise<void>; space?:Awaited<ReturnType<typeof workspace>>
@@ -62,7 +63,7 @@ export class VideoJobs {
     if(save && status.allowExport!==true)throw new BrowserError('EXPORT_DENIED','请先在侧边栏允许导出到本机。')
     if(!tab){
       if(!local && status.allowAllSites!==true)throw refused()
-      return
+      return {status}
     }
     const {source}=await this.call(profile,'browser_tabs',{videoTab:tab},check)
     if(typeof source!=='string')throw new BrowserError('VIDEO_EXTENSION_UPDATE','请重载新版扩展后再按标签分析，或使用允许的单视频链接。')
@@ -70,11 +71,13 @@ export class VideoJobs {
       const access=await this.call(profile,'browser_export_check',{tab},check)
       if(access.allowed!==true)throw new BrowserError('EXPORT_DENIED','此页未获导出授权。')
     }
-    return videoSource(source)
+    return {source:videoSource(source),status}
   }
 
   private async check(job:Job,signal:AbortSignal,save=false,announce=false) {
-    const source=await this.authorize(job.profile,job.tab,signal,save,announce?progress(job):{},job.source.site==='local')
+    const {source,status}=await this.authorize(job.profile,job.tab,signal,save,announce?progress(job):{},job.source.site==='local')
+    if(job.transcribe && job.stage!=='ready' && status.speechEnabled!==true)
+      throw new BrowserError('TRANSCRIPTION_DISABLED','本资料已停用语音转录，已停止该任务。')
     if(source && source.url!==job.source.url)
       throw new BrowserError('TAB_CHANGED','视频来源已经变化，请重新开始分析。')
     signal.throwIfAborted()
@@ -131,7 +134,7 @@ export class VideoJobs {
   private async prepare(job:Job,height:Quality,samples:number) {
     const {signal}=job.controller
     try{
-      job.space=await workspace()
+      job.space=await workspace(job.options.cacheDir)
       const cwd=job.space.dir
       await this.check(job,signal,false,true)
       await this.guarded(job,signal,async()=>{
@@ -157,7 +160,7 @@ export class VideoJobs {
           job.audio=await analyzeAudio(job.bins.ffmpeg,cwd,job.meta.duration,signal,job.transcribe,job.language,(done,total)=>{
             job.completed=done
             job.total=total
-          })
+          },job.options.modelDir)
         } else if(job.transcribe || job.speechOnly)job.overview.warnings.push('视频没有音轨，仅返回画面。')
       })
       job.stage='ready'
@@ -194,20 +197,24 @@ export class VideoJobs {
     const local=args.fileName!==undefined
     const supplied:Input|undefined=local?{site:'local',id:args.fileName,url:'inbox:'+args.fileName}:
       args.url!==undefined ? videoSource(args.url) : undefined
-    const fromTab=await this.authorize(profile,args.tab,signal,false,{},local)
+    const {source:fromTab,status}=await this.authorize(profile,args.tab,signal,false,{mediaConfig:true},local)
     const source=supplied??fromTab
     if(!source || (supplied && fromTab))throw new BrowserError('INVALID_ARGUMENT','请指定视频网址或授权标签其中之一。')
     if(args.transcribe && !local && !args.speechOnly)
       throw new BrowserError('SPEECH_SOURCE_REQUIRED','仅在用户确认是获准下载且不含音乐的语音视频时启用 speechOnly。已有带声视频请使用收件箱。')
+    const options:MediaOptions=status.mediaConfig??{cacheDir:'',modelDir:'',enabled:false}
+    const enabled=options.enabled===true && status.speechEnabled===true
+    if(args.transcribe && !enabled)
+      throw new BrowserError('TRANSCRIPTION_DISABLED','请在 DreamBrowser 的「设置 → 视频与语音」下载模型并启用转录。')
+    const transcribe=enabled && args.transcribe!==false && (local || args.speechOnly===true)
     const bins=await this.engine.binaries(local)
-    if(args.transcribe)await speechTools()
     signal.throwIfAborted()
     if(this.closed)throw cancelled()
     const running=[...this.jobs.values()].filter(job=>!['ready','failed'].includes(job.stage))
     if(running.length>=2)throw busy()
     if(this.jobs.size>=4)throw new BrowserError('VIDEO_CAPACITY','最多保留 4 个任务，请先释放不再使用的视频。')
     const job:Job={id:randomUUID(),profile,tab:args.tab,source,bins,started:Date.now(),stage:'downloading',
-      speechOnly:args.speechOnly===true,transcribe:args.transcribe===true,language:args.language??'auto',
+      options:{...options},speechOnly:args.speechOnly===true,transcribe,language:args.language??'auto',
       controller:new AbortController(),work:Promise.resolve(),bytes:0,completed:0,total:args.samples??12}
     this.jobs.set(job.id,job)
     job.work=this.prepare(job,args.maxHeight??'best',args.samples??12)

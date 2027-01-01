@@ -97,7 +97,7 @@ define('browser_video_analyze', '仅处理用户指定且授权的单个视频�
   ...profile, tab:tab.optional(), url:url.optional().describe('B站、YouTube、Vimeo、Dailymotion、X、Instagram、抖音、TikTok、Twitch Clips 单视频 HTTPS 链接。'),
   fileName:z.string().refine(videoFileName).optional().describe('仅限用户放入 VideoInbox 的视频文件名，禁止路径。'),
   speechOnly:z.boolean().optional().describe('网络默认只下载画面。仅当用户明确确认视频仅含获准下载的语音、不含音乐时才可设 true 以保留语音。'),
-  transcribe:z.boolean().optional().describe('使用本机 whisper.cpp 生成时间轴字幕。网络视频还需满足 speechOnly。'),
+  transcribe:z.boolean().optional().describe('遵从当前资料的「启用转录」设置，默认关闭。开启后自动转录本地带声视频和满足 speechOnly 的语音录像。设 false 可单次跳过。'),
   language:z.string().regex(/^(auto|[a-z]{2,3})$/).optional().describe('转录语言，默认 auto。中文 zh、日语 ja、英语 en。'),
   samples:z.int().min(4).max(16).optional().describe('预览帧数，默认 12。'),
   maxHeight:z.union([z.int().positive(),z.literal('best')]).optional().describe('默认 best 选源站可用的最高画质，也可以按需指定最大像素高度。'),

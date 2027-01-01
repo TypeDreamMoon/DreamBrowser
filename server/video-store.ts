@@ -1,25 +1,31 @@
 import {createHash} from 'node:crypto'
 import {createReadStream} from 'node:fs'
-import {lstat, mkdtemp, rm} from 'node:fs/promises'
+import {lstat, mkdtemp, realpath, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {dirname, isAbsolute, join, resolve} from 'node:path'
+import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
 import {BrowserError, type Result} from '../shared/types.js'
-import {researchDirectory,writeArchive} from './archive.js'
+import {ensureDirectory,researchDirectory,writeArchive} from './archive.js'
+import {mediaDirectory} from './media-path.js'
 import {movie, type VideoMeta} from './video-download.js'
 import {checkSpace} from './video-process.js'
 import {srt,type AudioAnalysis} from './video-audio.js'
 import type {Overview} from './video-frames.js'
 
-export async function workspace() {
-  const location=process.env.DREAMBROWSER_VIDEO_TEMP || tmpdir()
+export async function workspace(cacheDir='') {
+  const location=cacheDir ? mediaDirectory(cacheDir) : process.env.DREAMBROWSER_VIDEO_TEMP || tmpdir()
   if(!isAbsolute(location) || /^[/\\]{2}/.test(location))
     throw new BrowserError('VIDEO_TEMP_FAILED','视频临时目录必须是本地绝对路径。')
   const root=resolve(location)
-  const dir=await mkdtemp(join(root,'DreamBrowser-video-'))
+  let dir:string
+  try{
+    if(cacheDir)await ensureDirectory(root)
+    dir=await mkdtemp(join(root,'DreamBrowser-video-'))
+  }catch{throw new BrowserError('VIDEO_TEMP_FAILED','无法创建视频缓存，请检查所选目录、磁盘和写入权限。')}
   const identity=await lstat(dir,{bigint:true})
   async function verify() {
     const current=await lstat(dir,{bigint:true})
     if(dirname(dir)!==root || !current.isDirectory() || current.isSymbolicLink() ||
+      (cacheDir && relative(dir,await realpath(dir))!=='') ||
       current.dev!==identity.dev || current.ino!==identity.ino)throw new BrowserError('VIDEO_TEMP_FAILED','临时目录已变化，停止处理。')
   }
   async function clean() {

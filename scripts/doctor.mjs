@@ -2,7 +2,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url'
 import { mediaBinaries } from '../server/video-process.js'
-import { speechTools } from '../server/video-audio.js'
 
 const transport = new StdioClientTransport({
   command: process.execPath,
@@ -25,10 +24,7 @@ try {
       console.log('本地视频工具已就绪。网络视频还需设置 yt-dlp。')
     } catch { console.log('未找到 FFmpeg 或 ffprobe，视频分析不可用。网页功能不受影响。') }
   }
-  try {
-    await speechTools()
-    console.log('已发现本地 whisper-cli 和语音模型。')
-  } catch { console.log('可选的语音转录未配置。需要转录时可执行 DreamBrowser.ps1 -Action InstallSpeech。') }
+  console.log('在扩展的「设置 → 视频与语音」中管理缓存、模型位置和可选的离线转录。')
   const profiles = result.profiles
   if (!profiles.length) {
     console.log('Chrome 尚未连接。请核对扩展 ID、宿主注册和侧边栏的连接状态，点击「重新连接」。')
@@ -44,7 +40,8 @@ try {
         ' · 站点范围 ' + (status.allowAllSites ? '所有网站' : '仅指定站点') +
         ' · AI 指针' + (status.showPointer === undefined ? '待重载' : status.showPointer ? '开' : '关') +
         ' · 截图调试' + (status.allowScreenshots === undefined ? '待重载' : status.allowScreenshots ? '连接数 ' + status.screenshotSessions : '关') +
-        ' · 视频分析' + (status.videoProtocol >= 2 ? '已就绪' : status.videoIntegration ? '待重载长视频版' : '待更新扩展'))
+        ' · 视频分析' + (status.videoProtocol >= 2 ? '已就绪' : status.videoIntegration ? '待重载长视频版' : '待更新扩展') +
+        ' · 离线转录' + (status.mediaProtocol >= 1 ? status.speechEnabled ? '已启用' : '关闭' : '待更新扩展'))
     }
   }
 } catch {

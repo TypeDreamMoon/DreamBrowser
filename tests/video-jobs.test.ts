@@ -40,12 +40,16 @@ async function mount(t:TestContext,overrides:Partial<VideoEngine>={}){
     else process.env.DREAMBROWSER_VIDEO_INBOX=prevInbox
     if(dirname(root)===base)await rm(root,{recursive:true,force:true,maxRetries:5})
   })
-  const control={connected:true,paused:false,strict:false,allowAllSites:true,allowExport:false}
+  const control={connected:true,paused:false,strict:false,allowAllSites:true,allowExport:false,speechEnabled:false,
+    mediaConfig:{cacheDir:'',modelDir:'',enabled:false}}
   const info={downloads:0,source:url,revoked:false}
   const server=createServer({
     profiles:async()=>[{profileId,label:'A'},{profileId:other,label:'B'}],
     call:async (_id,name,args)=>{
-      if(name==='browser_status')return {...control}
+      if(name==='browser_status'){
+        const {mediaConfig,...status}=control
+        return args.mediaConfig?{...status,mediaConfig}:status
+      }
       if(name==='browser_tabs' && args.videoTab===tab && !info.revoked)return {source:info.source}
       if(name==='browser_export_check'&&args.tab===tab)return {allowed:control.allowExport}
       throw new BrowserError('TAB_DENIED','revoked')
@@ -103,6 +107,42 @@ test('inbox copies only the requested regular video and never contacts a site',a
   await run('video_release',{videoId:data.videoId})
   assert.deepEqual(await readdir(temp),[])
   assert.deepEqual(await readFile(join(inbox,fileName)),bytes)
+})
+
+test('changing the video cache affects only new work and cleanup preserves unrelated files',async t=>{
+  const {run,control,temp}=await mount(t)
+  const dir=join(dirname(temp),'视频 缓存')
+  control.mediaConfig.cacheDir=dir
+  const {data:a}=await run('video_analyze',{url})
+  assert.equal((await readdir(dir)).length,1)
+  assert.deepEqual(await readdir(temp),[])
+  await writeFile(join(dir,'untouched.txt'),'user content')
+  control.mediaConfig.cacheDir=''
+  const {data:b}=await run('video_analyze',{url})
+  assert.equal((await readdir(temp)).length,1)
+  await run('video_frames',{videoId:a.videoId,times:[1]})
+  await run('video_release',{videoId:a.videoId})
+  assert.deepEqual(await readdir(dir),['untouched.txt'])
+  assert.equal((await readdir(temp)).length,1)
+  await run('video_release',{videoId:b.videoId})
+  assert.deepEqual(await readdir(temp),[])
+  control.mediaConfig.cacheDir='../bad'
+  await run('video_analyze',{url},'MEDIA_DIRECTORY_INVALID')
+})
+
+test('speech requires separate consent, and silent web video stays silent when enabled',async t=>{
+  let getsVoice=false
+  const {run,control}=await mount(t,{download:async(_bins,_src,_height,cwd,_signal,_progress,voice)=>{
+    getsVoice=!!voice
+    await writeFile(join(cwd,movie),bytes)
+  }})
+  await run('video_analyze',{url,speechOnly:true,transcribe:true},'TRANSCRIPTION_DISABLED')
+  control.mediaConfig.enabled=control.speechEnabled=true
+  const {data}=await run('video_analyze',{url})
+  assert.equal(data.video.audio,false)
+  assert.equal(getsVoice,false)
+  assert.deepEqual(data.overview.warnings,[])
+  await run('video_release',{videoId:data.videoId})
 })
 
 test('MCP returns image blocks and actual timecodes, reuses one download and only persists on export',async t=>{

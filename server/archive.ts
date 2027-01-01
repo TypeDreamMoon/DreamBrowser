@@ -51,11 +51,14 @@ async function ensureDirectory(path: string) {
 }
 
 type Payload = Map<string, Buffer>
+type ArchiveFiles = ReadonlyMap<string, Buffer | AsyncIterable<Buffer>>
 type ReadTool = (tool: string, args?: Args) => Promise<Result>
 
 // Names in the payload are generated locally. Open exclusively and publish the
 // manifest last. Rollback only touches entries we created in the same directory.
-async function writeArchive(parent: string, kind: string, files: Payload, signal: AbortSignal, check: () => Promise<void>) {
+export async function writeArchive(folder: string | undefined, kind: 'article'|'image'|'video', files: ArchiveFiles,
+                                   signal: AbortSignal, check: () => Promise<void>) {
+  const parent = researchDirectory(folder)
   const directory = join(parent, new Date().toISOString().slice(0, 10) + '-' + kind + '-' + randomUUID())
   const written: string[] = []
   const dirs = new Map<string, { ino: bigint, dev: bigint }>()
@@ -74,6 +77,7 @@ async function writeArchive(parent: string, kind: string, files: Payload, signal
     await create(directory)
     for (const [name, bytes] of files) {
       signal.throwIfAborted()
+      if (!/^(?:(?:code|assets)\/)?[a-z0-9_-]+\.[a-z0-9]+$/.test(name)) throw unsafePath()
       if (name === 'manifest.json') await check()
       const path = join(directory, name)
       const dir = dirname(path)
@@ -222,7 +226,7 @@ export async function archive(tool: string, args: Args, dispatch: Dispatch, sign
       (args.includeImages !== undefined && typeof args.includeImages !== 'boolean')) {
     throw new BrowserError('INVALID_ARGUMENT', '归档参数无效。')
   }
-  const parent = researchDirectory(args.folder)
+  researchDirectory(args.folder) // Reject invalid destinations before reading the page.
   const read: ReadTool = async (name, params) => {
     signal.throwIfAborted()
     const result = await dispatch(name, { tab: args.tab, ...params }, signal)
@@ -293,7 +297,7 @@ export async function archive(tool: string, args: Args, dispatch: Dispatch, sign
     images: [...images.values()], code, warnings: [...warnings] }
   files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'))
   await check()
-  const directory = await writeArchive(parent, kind, files, signal, check)
+  const directory = await writeArchive(args.folder, kind, files, signal, check)
   return { directory, manifestPath: join(directory, 'manifest.json'), imageCount, missingImages,
     codeCount: code.length, warnings: manifest.warnings,
     ...(single ? { imagePath: join(directory, images.get(args.ref)!.path!) } : { articlePath: join(directory, 'article.md') }) }

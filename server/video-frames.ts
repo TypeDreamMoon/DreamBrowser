@@ -12,7 +12,7 @@ const failed=()=>new BrowserError('VIDEO_FRAME_FAILED','无法解码目标画面
 function videoInput(seconds:number, measure=false) {
   return ['-nostdin','-hide_banner',...localInput,...(measure?['-v','info','-copyts','-start_at_zero']:[]),
     '-threads','2','-ss',seconds.toFixed(6),'-i',movie,
-    '-map','0:v:0','-an','-sn','-dn','-filter_threads','2']
+    '-map','0:V:0','-an','-sn','-dn','-filter_threads','2']
 }
 function jpegArgs() {
   return ['-frames:v','1','-c:v','mjpeg','-q:v','3','-threads','1','-f','image2pipe','pipe:1']
@@ -27,7 +27,7 @@ function guardTime(seconds:number,meta:VideoMeta) {
     throw new BrowserError('VIDEO_TIME_RANGE','取帧时间必须在视频时长内，单位为秒。')
 }
 
-// Inputs are restricted to validated local MP4/WebM files. Use accurate input
+// Inputs are restricted to validated local media files. Use accurate input
 // seeking and never embed a site title, subtitle, or URL in an FFmpeg filter.
 async function seek(ctx:FrameContext,seconds:number,filter:string[],limit:number) {
   guardTime(seconds,ctx.meta)

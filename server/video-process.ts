@@ -31,11 +31,11 @@ async function locate(binary: MediaBinary) {
   }
 }
 
-export async function mediaBinaries():Promise<Binaries> {
+export async function mediaBinaries(local=false):Promise<Binaries> {
   const pairs = await Promise.all((Object.keys(names) as MediaBinary[]).map(async name=>[name,await locate(name)] as const))
-  const missing = pairs.filter(([,path])=>!path).map(([name])=>name)
+  const missing = pairs.filter(([name,path])=>!path && !(local && name==='yt-dlp')).map(([name])=>name)
   if (missing.length) throw new BrowserError('VIDEO_TOOLS_MISSING','缺少可执行文件 ' + missing.join('、') + '，请检查本机视频工具路径。')
-  return Object.fromEntries(pairs) as Binaries
+  return Object.fromEntries(pairs.map(([name,path])=>[name,path||''])) as Binaries
 }
 
 export function downloadError(diagnostics: string) {
@@ -56,6 +56,7 @@ export function downloadError(diagnostics: string) {
 export type RunOptions = {
   cwd: string; signal: AbortSignal; timeoutMs: number; limit: number
   output?:string; input?:Buffer; onBytes?:(count:number)=>void; allowEmpty?:boolean
+  progressOnly?:boolean
   onFrameTime?:(seconds:number)=>void
 }
 
@@ -129,6 +130,13 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
   const receive = async function* (stream:AsyncIterable<Buffer>) {
     let checkAt=0
     for await (const chunk of stream) {
+      // A remux can take longer than the stall timer on a slow volume.
+      // FFmpeg sends machine-readable progress on stdout, never media bytes.
+      if(options.progressOnly){
+        deadline.refresh()
+        await checkSpace(cwd).catch(error=>{stop(error);throw error})
+        continue
+      }
       size+=chunk.length
       if(output){
         deadline.refresh()

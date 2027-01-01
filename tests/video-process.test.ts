@@ -26,6 +26,11 @@ test('yt-dlp is fixed to an anonymous single video-only source, without extra ar
   const best=downloadArgs(videoSource('https://youtu.be/Abc_de-1234'),'best')
   assert.ok(!best.some(arg=>/height<=|max-filesize|filesize<=|duration\s*</.test(arg)))
   assert.ok(best.includes('!is_live'))
+  const speech=downloadArgs(videoSource('https://youtu.be/Abc_de-1234'),'best','speech')
+  assert.match(speech[speech.indexOf('--format')+1],/\/b\[protocol=https\]/)
+  const audio=downloadArgs(videoSource('https://youtu.be/Abc_de-1234'),'best','voice-track')
+  assert.match(audio[audio.indexOf('--format')+1],/^ba\[protocol=https\]/)
+  assert.ok(!audio.includes('--print-to-file'))
 })
 
 test('media subprocess has a bounded output, no inherited credentials and no shell', async t=>{

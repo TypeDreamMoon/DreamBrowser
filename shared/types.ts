@@ -17,6 +17,15 @@ export interface Grant {
   history?: string[]
 }
 
+export type MediaOptions = {cacheDir:string; modelDir:string; enabled:boolean}
+export type MediaPanel = MediaOptions & {
+  phase:'unknown'|'missing'|'installed'|'downloading'|'cancelling'|'blocked'|'error'
+  target?:string
+  bytes?:number
+  total?:number
+  message?:string
+}
+
 export interface State {
   connected: boolean
   profileId: string
@@ -33,6 +42,7 @@ export interface State {
   tasks: Array<{ taskId: string, tool: string, tab?: string, startedAt: number, progress?: string }>
   recent: Array<{ tool: string, ok: boolean, code?: string, at: number }>
   lastError?: string
+  media?: MediaPanel
 }
 
 export class BrowserError extends Error {

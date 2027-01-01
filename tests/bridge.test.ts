@@ -25,6 +25,54 @@ function port() {
   return {sent,onMessage:event<Args>(),onDisconnect:event<void>(),postMessage:(m:Args)=>sent.push(m),disconnect:()=>{}}
 }
 
+test('media options are local, download and activation are separate, and status does not disclose paths',async t=>{
+  const original=globalThis.chrome
+  t.after(()=>{Object.assign(globalThis,{chrome:original})})
+  const local=storage(),ports:Array<ReturnType<typeof port>>=[]
+  let installed=false
+  const runtime={
+    connectNative:()=>{const channel=port();ports.push(channel);return channel},
+    sendNativeMessage:async (_:string,m:Args)=>m.cacheDir==='bad' ?
+      {ok:false,code:'INVALID_MEDIA_DIRECTORY',message:'invalid'}:
+      {ok:true,cacheDir:m.cacheDir,modelDir:m.modelDir,target:'D:\\private',installed},
+  }
+  Object.assign(globalThis,{chrome:{storage:{local,session:storage()},runtime}})
+  const session=new Session()
+  const ui=async (action:string,args:Args={})=>(await session.ui({type:'ui',action,...args})).media!
+  const status=async (args:Args={})=>session.dispatch('browser_status',args,new AbortController().signal)
+  assert.equal((await ui('state')).enabled,false)
+  assert.equal((await ui('mediaInspect')).phase,'missing')
+  const dirs={cacheDir:'D:\\private\\Cache',modelDir:'E:\\private\\Models'}
+  await ui('mediaSave',dirs)
+  await assert.rejects(ui('mediaSave',{...dirs,cacheDir:'bad'}),{code:'INVALID_MEDIA_DIRECTORY'})
+  await assert.rejects(ui('mediaToggle',{enabled:true}),{code:'WHISPER_MISSING'})
+  assert.equal(ports.length,0)
+  assert.equal((await ui('mediaInstall')).phase,'downloading')
+  await assert.rejects(ui('mediaInstall'),{code:'SPEECH_BUSY'})
+  assert.deepEqual(ports[0].sent,[{kind:'media',version:1,action:'install',...dirs}])
+  ports[0].onMessage.fire({kind:'progress',bytes:1000,total:2048})
+  assert.equal((await ui('state')).bytes,1000)
+  assert.equal((await ui('mediaCancel')).phase,'cancelling')
+  ports[0].onMessage.fire({ok:false,code:'SPEECH_CANCELLED'})
+  assert.equal((await ui('state')).phase,'missing')
+  await ui('mediaInstall')
+  ports[0].onDisconnect.fire()
+  assert.equal((await ui('state')).phase,'downloading')
+  installed=true
+  ports[1].onMessage.fire({ok:true,target:'D:\\private',installed:true})
+  assert.equal((await ui('state')).phase,'installed')
+  assert.equal((await ui('state')).enabled,false)
+  assert.equal((await ui('mediaToggle',{enabled:true})).enabled,true)
+  assert.equal((await status()).speechEnabled,true)
+  assert.doesNotMatch(JSON.stringify(await status()),/private|modelDir|cacheDir/)
+  const restored=new Session()
+  assert.deepEqual((await restored.dispatch('browser_status',{mediaConfig:true},new AbortController().signal)).mediaConfig,
+    {...dirs,enabled:true})
+  assert.equal((await ui('mediaSave',{...dirs,cacheDir:''})).enabled,true)
+  assert.equal((await ui('mediaSave',{modelDir:'',cacheDir:''})).enabled,false)
+  assert.equal(ports.length,2)
+})
+
 test('video task status reports bounded progress, allows panel cancellation and clears completed work',async t=>{
   const original=globalThis.chrome
   t.after(()=>{Object.assign(globalThis,{chrome:original})})

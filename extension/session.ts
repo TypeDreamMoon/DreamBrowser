@@ -2,6 +2,7 @@ import { BrowserError, type Args, type Grant, type Result, type State } from '..
 import { action, detach, detachAll, screenshotSessions } from './actions.js'
 import { extract } from './extract.js'
 import { videoSource } from '../shared/video-source.js'
+import { MediaSettings } from './media.js'
 import { removePointer, showPointer, withoutPointer, type Point } from './pointer.js'
 import { backTab, closeTab, grantTab, navigateTab, openTab, parsePageURL, refreshOwned, verifyTab } from './tabs.js'
 
@@ -42,6 +43,7 @@ export class Session {
   private grants = new Map<string, Grant>()
   private running = new Map<string, Running>()
   private videoTasks = new Map<string, {startedAt:number; updated:number; progress:string; stopped:boolean}>()
+  private media = new MediaSettings()
   private recent: State['recent'] = []
   private writes: Promise<void> = Promise.resolve()
   private uiQueue: Promise<unknown> = Promise.resolve()
@@ -54,6 +56,7 @@ export class Session {
 
   private async restore() {
     await chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
+    await this.media.restore()
     const {identity} = await chrome.storage.local.get('identity')
     if (identity) {
       // Older installations have no site policy. Keep their ID and other settings.
@@ -93,7 +96,7 @@ export class Session {
     }
     return {
       connected: this.connected, ...this.identity, allowExport: this.allowExport, videoIntegration:true, videoProtocol:2,
-      tasks,
+      tasks, speechEnabled:this.media.options.enabled, mediaProtocol:1,
       recent: this.recent.slice(), lastError: this.lastError,
       tabCount: this.grants.size, originCount: this.allowedOrigins.length, screenshotSessions:screenshotSessions()
     }
@@ -104,7 +107,7 @@ export class Session {
   }
 
   private state(): State {
-    return { ...this.status(), allowedOrigins: this.allowedOrigins.slice(),
+    return { ...this.status(), media:this.media.state, allowedOrigins: this.allowedOrigins.slice(),
       grants: [...this.grants.values()].map(panelGrant) }
   }
 
@@ -223,6 +226,8 @@ export class Session {
     if (m.type !== 'ui') throw invalid()
     switch (m.action) {
       case 'state': return
+      case 'mediaInspect': case 'mediaSave': case 'mediaInstall': case 'mediaCancel': case 'mediaToggle':
+        return this.media.change(m)
       case 'grant': {
         if (m.mode !== 'read' && m.mode !== 'control') throw invalid()
         const g = await grantTab(m.tabId, m.mode)
@@ -326,6 +331,7 @@ export class Session {
     await this.ready
     if (signal.aborted) throw cancelled()
     if (tool === 'browser_status') {
+      if(args.mediaConfig===true)return {...this.status(),mediaConfig:this.media.options}
       if(!args.videoTask)return this.status()
       const videoCancelled=this.progress(args.videoTask)
       return {...this.status(),videoCancelled}

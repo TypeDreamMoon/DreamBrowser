@@ -204,6 +204,17 @@ test('site permissions checked in limited mode, denied requests never reach the 
   assert.deepEqual(messages.at(-1), { type: 'ui', action: 'removeOrigin', origin: 'http://localhost:8123' })
 })
 
+test('video progress is visible and can be cancelled without knowing the source URL', async t=>{
+  const {get,click,messages}=await mount(t,{
+    tasks:[{tool:'browser_video_analyze',taskId:'video-task',progress:'提取画面 · 4 / 12',startedAt:Date.now()}]
+  })
+  await click('tasks')
+  assert.match(get('running').textContent!,/分析视频.*提取画面 · 4 \/ 12/)
+  get('running').querySelector('button')!.click()
+  await settle()
+  assert.deepEqual(messages,[{type:'ui',action:'cancel',taskId:'video-task'}])
+})
+
 test('tasks can be cancelled by opaque id and reconnection is explicit', async t => {
   const { click, get, messages, panel } = await mount(t, {
     connected: false, grants: [page],

@@ -30,7 +30,7 @@ export interface State {
   paused: boolean
   allowedOrigins: string[]
   grants: Grant[]
-  tasks: Array<{ taskId: string, tool: string, tab?: string, startedAt: number }>
+  tasks: Array<{ taskId: string, tool: string, tab?: string, startedAt: number, progress?: string }>
   recent: Array<{ tool: string, ok: boolean, code?: string, at: number }>
   lastError?: string
 }

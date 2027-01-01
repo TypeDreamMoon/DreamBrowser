@@ -42,6 +42,27 @@ test('video task status reports bounded progress, allows panel cancellation and 
   assert.equal(end.recent[0].code,'CANCELLED')
 })
 
+test('only a current authorized tab exposes its canonical video source to the local downloader',async t=>{
+  const original=globalThis.chrome
+  t.after(()=>{Object.assign(globalThis,{chrome:original})})
+  const sessionStore=storage()
+  const url='https://www.youtube.com/watch?v=Abc_de-1234&si=discarded'
+  const grant={tabId:3,id:'test',documentId:'doc',windowId:12,url,origin:'https://www.youtube.com',mode:'read',title:'Video',owned:false}
+  await sessionStore.set({session:{grants:[grant],allowedOrigins:[],allowExport:false}})
+  const tab={id:3,windowId:12,url,status:'complete'}
+  Object.assign(globalThis,{chrome:{
+    storage:{local:storage(),session:sessionStore},tabs:{get:async()=>tab},
+    scripting:{executeScript:async()=>[{frameId:0,documentId:'doc',result:{url,title:'Video'}}]}
+  }})
+  const session=new Session()
+  const lookup=(args:Args)=>session.dispatch('browser_tabs',args,new AbortController().signal)
+  assert.equal((await lookup({})).tabs[0].url,'https://www.youtube.com/watch')
+  assert.deepEqual(await lookup({videoTab:'test'}),{source:'https://www.youtube.com/watch?v=Abc_de-1234'})
+  await assert.rejects(lookup({videoTab:'unknown'}),{code:'TAB_DENIED'})
+  tab.url='https://www.youtube.com/watch?v=Abc_de-1235'
+  await assert.rejects(lookup({videoTab:'test'}),{code:'TAB_CHANGED'})
+})
+
 test('Chrome Cancel opts out of future captures, closing a target leaves the preference alone', async t => {
   const original = globalThis.chrome
   t.after(() => { Object.assign(globalThis, {chrome:original}) })

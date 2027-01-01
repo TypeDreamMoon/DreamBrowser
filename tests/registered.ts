@@ -77,6 +77,16 @@ try {
   assert.ok(state.connected)
   assert.equal(state.allowAllSites,true)
   assert.equal(state.allowedOrigins.length,0)
+  assert.equal(state.media.enabled,false)
+  const folders={cacheDir:join(run,'缓存'),modelDir:join(run,'模型')}
+  const selected=await ui('mediaSave',folders)
+  assert.equal(selected.media.phase,'missing')
+  assert.equal(selected.media.cacheDir,folders.cacheDir)
+  assert.equal(selected.media.modelDir,folders.modelDir)
+  assert.equal(selected.media.enabled,false)
+  const publicState=await call('browser_status')
+  assert.equal(publicState.speechEnabled,false)
+  assert.ok(!('mediaConfig' in publicState) && !JSON.stringify(publicState).includes('缓存'))
   const automatic = await call('browser_open',{url})
   assert.match((await call('browser_read',{tab:automatic.tab})).markdown,/MARKER_START/)
   await ui('settings',{allowAllSites:false})
@@ -95,6 +105,12 @@ try {
   second = await launchExtension(production,secondRun)
   const other = (await count(2)).find(p=>p.profileId!==profile.profileId)!
   assert.ok(other)
+  const otherPanel=await second.openPanel()
+  const own=await otherPanel.evaluate(async()=>(
+    await chrome.runtime.sendMessage({type:'ui',action:'state'})).result.media)
+  assert.equal(own.cacheDir,'')
+  assert.equal(own.modelDir,'')
+  assert.equal(own.enabled,false)
   await call('browser_tabs',{},'PROFILE_REQUIRED')
   const A = {profileId:profile.profileId}
   const B = {profileId:other.profileId}
@@ -199,6 +215,12 @@ try {
   assert.equal(restored.tabCount,0)
   assert.equal(restored.allowExport,false)
   assert.equal(restored.allowAllSites,false)
+  const settings=await (await first.openPanel()).evaluate(async()=>(
+    await chrome.runtime.sendMessage({type:'ui',action:'state'})).result.media)
+  assert.equal(settings.cacheDir,folders.cacheDir)
+  assert.equal(settings.modelDir,folders.modelDir)
+  assert.equal(settings.enabled,false)
+  console.log('PASS independent media directories, restart and default-off transcription without download')
   console.log('PASS restarted Chrome recovered its own stale record and answered browser_status')
   await first.close()
   first=undefined

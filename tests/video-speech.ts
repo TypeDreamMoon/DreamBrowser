@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {mkdir,mkdtemp,readFile,readdir,rm} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
@@ -22,6 +22,9 @@ const {ffmpeg,ffprobe}=await mediaBinaries(true)
 await mkdir(scratch,{recursive:true})
 const run=await mkdtemp(join(scratch,'case-'))
 const inbox=join(run,'inbox'),temp=join(run,'temp'),exports=join(run,'research')
+const cacheDir=join(run,'自定义视频缓存')
+const download=process.env.DREAMBROWSER_TEST_DOWNLOAD_SPEECH==='1'
+const modelDir=download?join(run,'模型 位置'):process.env.DREAMBROWSER_TEST_MODEL_DIR||''
 const fileName='语音测试.mp4'
 const env:Record<string,string>={
   DREAMBROWSER_RUN_DIR:join(run,'native'),DREAMBROWSER_VIDEO_INBOX:inbox,
@@ -50,17 +53,99 @@ try{
     '-i',resolve(wav),'-af','adelay=120000:all=1','-t','135','-c:v','libx264','-g','4','-c:a','aac',
     '-movflags','+faststart',join(inbox,fileName)],{cwd:run,windowsHide:true})
   browser=await launchExtension(join(root,'extension'),run)
+  let panel=await browser.openPanel()
   await client.connect(transport)
   assert.equal((await client.listTools()).tools.length,28)
   for(let i=0;i<80 && !(await runTool('profiles')).profiles.length;i++)await delay(100)
-  assert.equal((await runTool('profiles')).profiles.length,1)
+  assert.equal((await runTool('profiles')).profiles.length,1,'waiting for the isolated registered host')
   assert.equal((await runTool('status')).videoProtocol,2)
-  const panel=await browser.openPanel()
-  const params={fileName,transcribe:true,language:process.env.DREAMBROWSER_TEST_LANGUAGE||'auto',waitMs:0,samples:4}
+  const state=()=>panel.evaluate(async()=>(
+    await chrome.runtime.sendMessage({type:'ui',action:'state'})).result.media)
+  const click=async(id:string)=>{
+    const ok=await panel.evaluate(key=>{
+      const button=document.getElementById(key) as HTMLButtonElement
+      if(!button || button.hidden || button.disabled)return false
+      button.click()
+      return true
+    },id)
+    assert.ok(ok,id+' must be available')
+  }
+  async function waitFor(id:string,timeout=8000){
+    const end=Date.now()+timeout
+    do{
+      if(await panel.evaluate(key=>{
+        const button=document.getElementById(key) as HTMLButtonElement
+        return !!button && !button.disabled && !button.hidden
+      },id))return
+      await delay(120)
+    }while(Date.now()<end)
+    throw Error('Timed out on '+id+': '+(await state()).message)
+  }
+  const params={fileName,language:process.env.DREAMBROWSER_TEST_LANGUAGE||'auto',waitMs:0,samples:4}
+  await runTool('video_analyze',{...params,transcribe:true},'TRANSCRIPTION_DISABLED')
+  assert.equal((await state()).enabled,false)
+  await click('settings')
+  await click('mediaSettings')
+  await waitFor('chooseModel')
+  await panel.evaluate(({cacheDir,modelDir})=>{
+    for(const [id,value] of Object.entries({cacheDir,modelDir})){
+      const field=document.getElementById(id) as HTMLInputElement
+      field.value=value
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+  },{cacheDir,modelDir})
+  await click('saveMedia')
+  await waitFor('chooseModel')
+  assert.equal((await state()).cacheDir,cacheDir)
+  assert.equal((await state()).modelDir,modelDir)
+  if(download){
+    assert.equal((await state()).phase,'missing')
+    await click('installSpeech')
+    await waitFor('cancelSpeech')
+    assert.equal((await state()).phase,'downloading')
+    await click('cancelSpeech')
+    await waitFor('installSpeech',15000)
+    assert.equal((await state()).phase,'missing')
+    await click('installSpeech')
+    await waitFor('cancelSpeech')
+    await click('generalSettings')
+    let bytes=0
+    const deadline=Date.now()+600000
+    for(;;){
+      const snapshot=await state()
+      if(snapshot.phase==='installed')break
+      assert.equal(snapshot.phase,'downloading',snapshot.message)
+      assert.ok(Date.now()<deadline && snapshot.bytes>=bytes)
+      bytes=snapshot.bytes
+      await delay(100)
+    }
+    assert.ok(bytes>0)
+    assert.deepEqual(await readdir(modelDir),['DreamBrowser-Whisper'])
+    assert.equal((await readdir(join(modelDir,'DreamBrowser-Whisper'))).length,14)
+    await click('mediaSettings')
+    console.log('PASS real panel cancellation, download progress, SHA-256 and install in a custom directory')
+  }
+  await waitFor('enableSpeech')
+  assert.equal((await state()).enabled,false)
+  await click('enableSpeech')
+  await waitFor('chooseModel')
+  assert.equal((await runTool('status')).speechEnabled,true)
+  await browser.close()
+  browser=await browser.restart()
+  panel=await browser.openPanel()
+  for(let n=0;n<80 && !(await runTool('profiles')).profiles.length;n++)await delay(100)
+  assert.equal((await state()).enabled,true)
+  assert.equal((await state()).cacheDir,cacheDir)
+  assert.equal((await state()).modelDir,modelDir)
+  assert.ok(!JSON.stringify(await runTool('status')).includes('自定义视频缓存'))
+  await mkdir(cacheDir)
+  await writeFile(join(cacheDir,'keep.txt'),'preserve')
   const {videoId}=await runTool('video_analyze',params)
   let result:Args={}
   for(let i=0;i<20 && result.stage!=='ready';i++)result=await runTool('video_result',{videoId,waitMs:10000})
   assert.equal(result.stage,'ready')
+  assert.equal((await readdir(cacheDir)).length,2)
+  assert.deepEqual(await readdir(temp),[])
   assert.ok(result.video.audio && result.audio.transcribed && result.audio.segmentCount>0)
   assert.ok(result.audio.quietSeconds>=119 && result.audio.loudest[0].start>=120)
   let offset:number|null=0
@@ -93,7 +178,22 @@ try{
   assert.deepEqual(await readFile(saved.videoPath),await readFile(join(inbox,fileName)))
   await runTool('video_release',{videoId})
   assert.deepEqual(await readdir(temp),[])
+  assert.deepEqual(await readdir(cacheDir),['keep.txt'])
   assert.deepEqual(await readdir(inbox),[fileName])
+  await click('settings')
+  await click('mediaSettings')
+  await waitFor('enableSpeech')
+  await click('enableSpeech')
+  await waitFor('chooseModel')
+  assert.equal((await runTool('status')).speechEnabled,false)
+  await runTool('video_analyze',{...params,transcribe:true},'TRANSCRIPTION_DISABLED')
+  assert.equal((await state()).phase,'installed')
+  await click('resetMedia')
+  await click('saveMedia')
+  await waitFor('chooseModel')
+  assert.equal((await state()).cacheDir,'')
+  assert.equal((await state()).modelDir,'')
+  console.log('PASS explicit enable/disable, Chrome restart, isolated cache, cleanup and reset')
   console.log('PASS packaged stdio, inbox without yt-dlp, offline speech after 02:00, transcript pages, SRT and cleanup',
     {segments:segments.length,languages:result.audio.languages,peak:result.audio.peakDbFS,rms:result.audio.rmsDbFS})
 }finally{

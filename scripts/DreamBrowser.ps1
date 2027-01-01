@@ -1,8 +1,9 @@
 #requires -Version 7.0
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [ValidateSet('Check', 'Register', 'Unregister', 'Doctor', 'Config')]
-    [string]$Action = 'Check'
+    [ValidateSet('Check', 'Register', 'Unregister', 'Doctor', 'Config', 'InstallSpeech')]
+    [string]$Action = 'Check',
+    [string]$SpeechCache
 )
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw '此版本仅支持 Windows。' }
@@ -69,6 +70,62 @@ if ($calculated -cne $extensionId -or $mv3.manifest_version -ne 3 -or
     @($manifest.allowed_origins).Count -ne 1 -or $manifest.allowed_origins[0] -cne "chrome-extension://$extensionId/" -or
     [IO.Path]::GetFullPath($manifest.path, [IO.Path]::GetDirectoryName($manifestPath)) -ine $binary) {
     throw '扩展 ID 或宿主清单不匹配。请使用同一份完整的正式包。'
+}
+if ($Action -eq 'InstallSpeech') {
+    $destination = Join-Path $PSScriptRoot 'speech'
+    if (Test-Path -LiteralPath $destination) { throw '已存在 speech 目录，未覆盖。可直接运行 Doctor 检查。' }
+    if (-not $PSCmdlet.ShouldProcess($destination, '获取并校验 whisper.cpp x64 和多语言 small 模型')) { return }
+    $stage = Join-Path $PSScriptRoot ('.speech-' + [guid]::NewGuid().ToString('N'))
+    $archive = 'whisper-bin-x64.zip'
+    $model = 'ggml-small-q5_1.bin'
+    $files = @(
+        @{ Name=$archive; Hash='ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b'
+           Uri="https://github.com/ggml-org/whisper.cpp/releases/download/b5907/$archive" },
+        @{ Name=$model; Hash='ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'
+           Uri="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/$model" }
+    )
+    $created = [Collections.Generic.List[string]]::new()
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
+        foreach ($file in $files) {
+            $path = Join-Path $stage $file.Name
+            $created.Add($path)
+            if ($SpeechCache) {
+                Copy-Item -LiteralPath (Join-Path $SpeechCache $file.Name) -Destination $path
+            } else {
+                Write-Output "正在下载 $($file.Name)"
+                Invoke-WebRequest -Uri $file.Uri -OutFile $path -MaximumRedirection 8
+            }
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $file.Hash) {
+                throw "SHA-256 校验失败，未安装 $($file.Name)"
+            }
+        }
+        $zipFile = Join-Path $stage $archive
+        $zip = [IO.Compression.ZipFile]::OpenRead($zipFile)
+        try {
+            foreach ($entry in $zip.Entries) {
+                if ($entry.FullName -cnotmatch '^Release/(?:whisper-cli\.exe|whisper\.dll|ggml(?:-base|-cpu-[a-z0-9]+)?\.dll)$') { continue }
+                $path = Join-Path $stage $entry.Name
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $path, $false)
+                $created.Add($path)
+            }
+        } finally { $zip.Dispose() }
+        foreach ($name in @('whisper-cli.exe','whisper.dll','ggml.dll','ggml-base.dll','ggml-cpu-x64.dll')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)) { throw '语音组件不完整。' }
+        }
+        Remove-Item -LiteralPath $zipFile
+        # A same-directory rename fails if another installer has already published its files.
+        [IO.Directory]::Move($stage, $destination)
+        Write-Output '已安装本地语音组件。仅启用转录的任务会运行本机模型。'
+    } finally {
+        if (Test-Path -LiteralPath $stage -PathType Container) {
+            foreach ($path in $created) {
+                if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
+            }
+            [IO.Directory]::Delete($stage, $false)
+        }
+    }
+    return
 }
 if ($Action -eq 'Register') {
     if ($registration -and -not $registration.Matches) {

@@ -7,6 +7,7 @@ import {BrowserError, type Result} from '../shared/types.js'
 import {researchDirectory,writeArchive} from './archive.js'
 import {movie, type VideoMeta} from './video-download.js'
 import {checkSpace} from './video-process.js'
+import {srt,type AudioAnalysis} from './video-audio.js'
 import type {Overview} from './video-frames.js'
 
 export async function workspace() {
@@ -29,7 +30,7 @@ export async function workspace() {
 }
 
 export async function saveVideo(cwd:string,meta:VideoMeta,overview:Overview,source:string,
-                                folder:string|undefined,signal:AbortSignal,check:()=>Promise<void>):Promise<Result> {
+                                folder:string|undefined,signal:AbortSignal,check:()=>Promise<void>,audio?:AudioAnalysis):Promise<Result> {
   await check()
   signal.throwIfAborted()
   const path=join(cwd,movie)
@@ -54,17 +55,22 @@ export async function saveVideo(cwd:string,meta:VideoMeta,overview:Overview,sour
     }
     if(size!==meta.bytes)throw new BrowserError('VIDEO_CHANGED','视频不完整，取消保存。')
   }
+  const transcript=audio?.segments.length?Buffer.from(srt(audio.segments),'utf8'):undefined
   async function* manifest() {
     yield Buffer.from(JSON.stringify({
       version:1,kind:'video',createdAt:new Date().toISOString(),source,video:{...meta,path:name,sha256:hash.digest('hex')},
       storyboard:{...timeline,path:'storyboard.jpg',sha256:createHash('sha256').update(jpeg).digest('hex')},
+      audio,transcript:transcript?{path:'transcript.srt',sha256:createHash('sha256').update(transcript).digest('hex')}:undefined,
     },null,2)+'\n')
   }
   const files=new Map<string,Buffer|AsyncIterable<Buffer>>([
-    [name,chunks()],['storyboard.jpg',jpeg],['manifest.json',manifest()]
+    [name,chunks()],['storyboard.jpg',jpeg]
   ])
+  if(transcript)files.set('transcript.srt',transcript)
+  files.set('manifest.json',manifest())
   const destination=researchDirectory(folder)
   const directory=await writeArchive(folder,'video',files,signal,check)
   return {directory,videoPath:join(directory,name),storyboardPath:join(directory,'storyboard.jpg'),
-    manifestPath:join(directory,'manifest.json'),bytes:meta.bytes,audio:false}
+    manifestPath:join(directory,'manifest.json'),bytes:meta.bytes,audio:meta.audio,
+    ...(transcript?{transcriptPath:join(directory,'transcript.srt')}:{})}
 }

@@ -27,7 +27,9 @@ Windows 上的 Chrome MV3 扩展、Native Messaging 宿主与本地 MCP stdio �
 
 将输出的 stdio 配置添加到 MCP 客户端。在 `chrome://extensions/` 打开开发者模式，加载解压目录中的 `extension` 文件夹。最后执行 `& .\DreamBrowser.ps1 -Action Doctor` 确认个人资料在线。
 
-以下界面预览使用模拟任务和示例站点，不反映当前连接状态。
+**不预设导出目录和视频收件箱。** 需要保存时，在「设置 → 常规 → 文件与导出」选择导出目录，保存后开启「允许导出到本机」。本地视频只从另行指定的收件箱读取。清空设置不会删除文件。也可以显式配置 MCP 服务的环境变量，详见[使用指南](docs/使用指南.md#文件与导出)。
+
+以下界面预览取自独立测试资料和示例站点。
 
 <img src="docs/preview/pages-360.png" width="300" alt="当前网页与授权管理"> <img src="docs/preview/settings-320.png" width="267" alt="深色模式下的权限设置">
 
@@ -58,7 +60,7 @@ server.mjs  ──按 UUID──▶ Host A                      Host B
 
 ## 视频画面分析
 
-0.7.0 在 **Windows 完整包** 中加入视频分析。更新后重载扩展并重新连接 MCP。支持授权标签、单视频 HTTPS 链接和本地 `J:\Research\VideoInbox` 中指定的文件。视频分析需要 [FFmpeg、ffprobe](https://ffmpeg.org/download.html)，网络下载还需要 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。
+0.7.0 在 **Windows 完整包** 中加入视频分析。更新后重载扩展并重新连接 MCP。支持授权标签、单视频 HTTPS 链接和你在视频收件箱中指定的文件。视频分析需要 [FFmpeg、ffprobe](https://ffmpeg.org/download.html)，网络下载还需要 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。可以在 `server.mjs` 旁创建 `tools` 文件夹存放可信工具，或通过 PATH、环境变量提供。
 
 能识别 B 站、YouTube、Vimeo、Dailymotion、X、Instagram、抖音、TikTok 和 Twitch Clips 的正式视频链接。实际下载取决于站点是否提供可匿名访问的合适媒体流。默认选可用的最高画质，视频时长、分辨率和文件大小没有固定上限。请为临时文件和导出留足空间。
 
@@ -71,6 +73,8 @@ server.mjs  ──按 UUID──▶ Host A                      Host B
 0.7.1 起，更新 **Windows 完整包** 并重载扩展，在侧边栏打开 **设置 → 视频与语音**。可以分别选择缓存目录和模型安装位置，或粘贴本地目录后点「保存位置」。新任务立即使用新目录。目录和启用开关按个人资料保存。
 
 语音模型默认不安装、不启用。需要字幕时点「一键下载」，待约 200 MB 的文件通过校验后再点「启用转录」。可取消下载，停用时保留文件。选择相同的安装位置可复用已有模型，无需重复下载。网页读取、视频抽帧和音量分析均不依赖该模型。
+
+<img src="docs/preview/media-380.png" width="300" alt="自定义视频缓存、安装位置与离线转录设置">
 
 ## 28 个 MCP 工具
 
@@ -105,13 +109,14 @@ if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
 - 把 `DREAMBROWSER_TEST_SPEECH_WAV` 指向自有的约 10 秒纯语音 WAV，运行 `node --import tsx tests/video-speech.ts <测试包目录>`。可通过 `DREAMBROWSER_TEST_MODEL_DIR` 选择现有模型的父目录。仅在显式设置 `DREAMBROWSER_TEST_DOWNLOAD_SPEECH=1` 后，测试才会在独立临时目录内联网下载组件。测试覆盖取消、独立启用、重启、缓存、字幕偏移、分页、保存和清理。
 
 ```powershell
-& .\scripts\Stage-Windows.ps1 -Destination 'D:\LocalApps\DreamBrowser'
+$bundle = Join-Path $PWD '.tmp\DreamBrowser-Windows'
+& .\scripts\Stage-Windows.ps1 -Destination $bundle
 ```
 
 打包脚本只接受尚不存在的目录，按白名单复制正式产物。由用户决定是否注册。注册后可以运行真实 Chrome 到 MCP 的测试。两个独立的测试资料加载原样的正式扩展，网页操作只使用本机环回样例。
 
 ```powershell
-& .\tests\Measure-Foreground.ps1 -Test registered -Bundle 'D:\LocalApps\DreamBrowser'
+& .\tests\Measure-Foreground.ps1 -Test registered -Bundle $bundle
 ```
 
 `Measure-Foreground.ps1` 只监听前台切换并统计采样，不操作窗口。运行期间若有人切换应用，即使浏览器断言全部通过，监测脚本也会以非零状态退出，结果需要结合测试进程归属判断。

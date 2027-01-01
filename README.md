@@ -64,7 +64,13 @@ server.mjs  ──按 UUID──▶ Host A                      Host B
 
 > 先看整条视频的分镜图，找出镜头切换和人物落地的位置。再按时间取落地前后三帧，分析重心和镜头运动。分析完释放临时视频。
 
-网络默认只取画面。本地带声视频和用户确认可下载且无音乐的语音素材支持音量分析，可选本机 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 转录与 SRT 导出。在 Windows 包中运行 `& .\DreamBrowser.ps1 -Action InstallSpeech` 可安装独立的语音组件。临时副本在任务完成后闲置 15 分钟清理。永久保存须开启「允许导出到本机」。[视频用法与限制](docs/使用指南.md#视频画面分析)
+网络默认只取画面。本地带声视频和用户确认可下载且无音乐的语音素材支持音量分析，可选本机 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 转录与 SRT 导出。临时副本在任务完成后闲置 15 分钟清理。永久保存须开启「允许导出到本机」。[视频用法与限制](docs/使用指南.md#视频画面分析)
+
+### 视频缓存和可选语音模型
+
+0.7.1 起，更新 **Windows 完整包** 并重载扩展，在侧边栏打开 **设置 → 视频与语音**。可以分别选择缓存目录和模型安装位置，或粘贴本地目录后点「保存位置」。新任务立即使用新目录。目录和启用开关按个人资料保存。
+
+语音模型默认不安装、不启用。需要字幕时点「一键下载」，待约 200 MB 的文件通过校验后再点「启用转录」。可取消下载，停用时保留文件。选择相同的安装位置可复用已有模型，无需重复下载。网页读取、视频抽帧和音量分析均不依赖该模型。
 
 ## 28 个 MCP 工具
 
@@ -96,7 +102,7 @@ if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
 已注册本地宿主且媒体工具可用时，构建后运行 `npm run test:video`。测试启动新的 Chrome for Testing 资料，在本机环回地址提供合成的无音轨 DASH 样片，验证 yt-dlp 下载、切镜、抽帧、导出授权、侧边栏取消和清理，不请求真实视频平台。
 
 - 设置 `DREAMBROWSER_TEST_LONG_VIDEO=1` 后再运行 `npm run test:video`，会额外验证超过 30 分钟、256 MiB 的 4K 样片和第 31 分钟的取帧。
-- 为测试包安装语音组件，把 `DREAMBROWSER_TEST_SPEECH_WAV` 指向自有的约 10 秒纯语音 WAV，运行 `node --import tsx tests/video-speech.ts <测试包目录>`。这个测试在录音前加入两分钟静音，用打包后的 stdio 服务验证字幕偏移、分页、保存和清理。
+- 把 `DREAMBROWSER_TEST_SPEECH_WAV` 指向自有的约 10 秒纯语音 WAV，运行 `node --import tsx tests/video-speech.ts <测试包目录>`。可通过 `DREAMBROWSER_TEST_MODEL_DIR` 选择现有模型的父目录。仅在显式设置 `DREAMBROWSER_TEST_DOWNLOAD_SPEECH=1` 后，测试才会在独立临时目录内联网下载组件。测试覆盖取消、独立启用、重启、缓存、字幕偏移、分页、保存和清理。
 
 ```powershell
 & .\scripts\Stage-Windows.ps1 -Destination 'D:\LocalApps\DreamBrowser'

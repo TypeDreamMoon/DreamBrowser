@@ -1,0 +1,250 @@
+import {randomUUID} from 'node:crypto'
+import {BrowserError,type Args,type Result} from '../shared/types.js'
+import {videoSource,type VideoSource} from '../shared/video-source.js'
+import {mediaBinaries,type Binaries} from './video-process.js'
+import {downloadVideo,inspectVideo,type VideoMeta,type Quality} from './video-download.js'
+import {detailFrame,storyboard,type Overview} from './video-frames.js'
+import {workspace,saveVideo} from './video-store.js'
+
+export type VideoReply={data:Result; images?:Buffer[]}
+type Call=(profileId:string,tool:string,args:Args,signal:AbortSignal)=>Promise<Result>
+type Phase='downloading'|'probing'|'sampling'|'ready'|'failed'
+type Job={
+  id:string; profile:string; tab?:string; source:VideoSource; bins:Binaries
+  stage:Phase; started:number; bytes:number; completed:number; total:number
+  controller:AbortController; work:Promise<void>; space?:Awaited<ReturnType<typeof workspace>>
+  meta?:VideoMeta; overview?:Overview; error?:BrowserError; operation?:Promise<VideoReply>
+  timer?:ReturnType<typeof setTimeout>; release?:Promise<void>
+}
+
+const tools={binaries:mediaBinaries,download:downloadVideo,inspect:inspectVideo,preview:storyboard,frame:detailFrame}
+export type VideoEngine=typeof tools
+const cancelled=()=>new BrowserError('CANCELLED','视频任务已取消。')
+const missing=()=>new BrowserError('VIDEO_NOT_FOUND','此视频已过期、已释放或不属于当前个人资料和 MCP 连接。')
+const busy=()=>new BrowserError('VIDEO_BUSY','当前视频任务繁忙，请稍后重试。')
+const refused=()=>new BrowserError('VIDEO_SCOPE','当前资料只允许指定站点，请用已授权视频标签的 tab，或启用允许所有网站。')
+const ttl=15*60*1000
+
+async function waitBriefly(promise:Promise<void>, ms:number, signal:AbortSignal) {
+  signal.throwIfAborted()
+  if(!ms)return
+  await new Promise<void>((resolve,reject)=>{
+    const timeout=setTimeout(done,ms)
+    function clear(){clearTimeout(timeout);signal.removeEventListener('abort',abort)}
+    function done(){clear();resolve()}
+    function abort(){clear();reject(cancelled())}
+    signal.addEventListener('abort',abort,{once:true})
+    void promise.then(done,done)
+  })
+}
+
+export class VideoJobs {
+  private jobs=new Map<string,Job>()
+  private closed=false
+  constructor(private readonly call:Call, private readonly engine:VideoEngine=tools){}
+
+  private async authorize(profile:string,tab:string|undefined,signal:AbortSignal,save=false) {
+    signal.throwIfAborted()
+    const check=AbortSignal.any([signal,AbortSignal.timeout(7000)])
+    const status=await this.call(profile,'browser_status',{},check)
+    if(status.connected!==true)throw new BrowserError('DISCONNECTED','Chrome 连接已断开。')
+    if(status.paused!==false)throw new BrowserError('PAUSED','DreamBrowser 已暂停。')
+    if(status.strict!==false)throw new BrowserError('STRICT_MODE','严格模式下不下载或处理视频。')
+    if(save && status.allowExport!==true)throw new BrowserError('EXPORT_DENIED','请先在侧边栏允许导出到本机。')
+    if(!tab){
+      if(status.allowAllSites!==true)throw refused()
+      return
+    }
+    const {source}=await this.call(profile,'browser_tabs',{videoTab:tab},check)
+    if(typeof source!=='string')throw new BrowserError('VIDEO_EXTENSION_UPDATE','请重载新版扩展后再按标签分析，或使用允许的单视频链接。')
+    if(save){
+      const access=await this.call(profile,'browser_export_check',{tab},check)
+      if(access.allowed!==true)throw new BrowserError('EXPORT_DENIED','此页未获导出授权。')
+    }
+    return videoSource(source)
+  }
+
+  private async check(job:Job,signal:AbortSignal,save=false) {
+    const source=await this.authorize(job.profile,job.tab,signal,save)
+    if(source && source.url!==job.source.url)
+      throw new BrowserError('TAB_CHANGED','视频来源已经变化，请重新开始分析。')
+    signal.throwIfAborted()
+  }
+
+  private async guarded<T>(job:Job,signal:AbortSignal,fn:()=>Promise<T>,save=false) {
+    const controller=job.controller
+    let checking=false
+    const timer=setInterval(async()=>{
+      if(checking || signal.aborted)return
+      checking=true
+      try {await this.check(job,signal,save)}
+      catch(error){
+        if(!signal.aborted)controller.abort(error)
+      } finally {checking=false}
+    },2500)
+    try {
+      const result=await fn()
+      await this.check(job,signal,save)
+      return result
+    } finally {clearInterval(timer)}
+  }
+
+  private resetExpiry(job:Job){
+    clearTimeout(job.timer)
+    job.timer=setTimeout(()=>{void this.release(job).catch(()=>{})},job.stage==='failed'?60000:ttl)
+    job.timer.unref()
+  }
+
+  private async clean(job:Job){
+    if(!job.space)return
+    await job.space.clean()
+    job.space=undefined
+  }
+
+  private release(job:Job):Promise<void>{
+    if(job.release)return job.release
+    this.jobs.delete(job.id)
+    clearTimeout(job.timer)
+    job.controller.abort(cancelled())
+    job.release=(async()=>{
+      await Promise.allSettled([job.work,job.operation])
+      clearTimeout(job.timer)
+      await this.clean(job)
+    })()
+    return job.release
+  }
+
+  async shutdown(){
+    this.closed=true
+    await Promise.allSettled([...this.jobs.values()].map(j=>this.release(j)))
+  }
+
+  private async prepare(job:Job,height:Quality,samples:number) {
+    const {signal}=job.controller
+    const deadline=setTimeout(()=>job.controller.abort(new BrowserError('VIDEO_TIMEOUT','分析超过总时限，视频已清理。')),360000)
+    try{
+      job.space=await workspace()
+      const cwd=job.space.dir
+      await this.guarded(job,signal,async()=>{
+        signal.throwIfAborted()
+        await this.engine.download(job.bins,job.source,height,cwd,signal,n=>{job.bytes=n})
+        job.stage='probing'
+        await job.space!.verify()
+        job.meta=await this.engine.inspect(job.bins,cwd,signal)
+        job.stage='sampling'
+        job.overview=await this.engine.preview({ffmpeg:job.bins.ffmpeg,cwd,signal,meta:job.meta},samples,(done,total)=>{
+          job.completed=done
+          job.total=total
+        })
+      })
+      job.stage='ready'
+    }catch(error){
+      const reason=signal.aborted?signal.reason:error
+      job.stage='failed'
+      job.error=reason instanceof BrowserError?reason:new BrowserError('VIDEO_FAILED','视频分析失败，请检查视频和本地工具。')
+      try {await this.clean(job)}catch{job.error=new BrowserError('VIDEO_CLEANUP_FAILED','无法清理视频临时目录，请检查本地临时文件。')}
+    }finally{
+      clearTimeout(deadline)
+      if(this.jobs.has(job.id))this.resetExpiry(job)
+    }
+  }
+
+  private state(job:Job){
+    return {videoId:job.id,taskId:job.id,stage:job.stage,startedAt:job.started,downloadedBytes:job.bytes,
+      framesReady:job.completed,framesTotal:job.total,working:!!job.operation}
+  }
+
+  list(profile:string) {
+    return [...this.jobs.values()].filter(job=>job.profile===profile).map(job=>this.state(job))
+  }
+
+  async cancel(profile:string,id:string){
+    const job=this.jobs.get(id)
+    if(!job || job.profile!==profile)return false
+    await this.release(job)
+    return true
+  }
+
+  private async start(profile:string,args:Args,signal:AbortSignal) {
+    const supplied=args.url!==undefined ? videoSource(args.url) : undefined
+    const fromTab=await this.authorize(profile,args.tab,signal)
+    const source=supplied??fromTab
+    if(!source || (supplied && fromTab))throw new BrowserError('INVALID_ARGUMENT','请指定视频网址或授权标签其中之一。')
+    const bins=await this.engine.binaries()
+    signal.throwIfAborted()
+    if(this.closed)throw cancelled()
+    const running=[...this.jobs.values()].filter(job=>!['ready','failed'].includes(job.stage))
+    if(running.length>=2)throw busy()
+    if(this.jobs.size>=4)throw new BrowserError('VIDEO_CAPACITY','最多保留 4 个任务，请先释放不再使用的视频。')
+    const job:Job={id:randomUUID(),profile,tab:args.tab,source,bins,started:Date.now(),stage:'downloading',
+      controller:new AbortController(),work:Promise.resolve(),bytes:0,completed:0,total:args.samples??12}
+    this.jobs.set(job.id,job)
+    job.work=this.prepare(job,args.maxHeight??720,args.samples??12)
+    return job
+  }
+
+  async execute(profile:string,tool:string,args:Args,signal:AbortSignal):Promise<VideoReply> {
+    const fresh=tool==='browser_video_analyze'
+    const job=fresh?await this.start(profile,args,signal):this.jobs.get(args.videoId)
+    if(!job || job.profile!==profile)throw missing()
+    if(tool==='browser_video_release'){
+      await this.release(job)
+      return {data:{released:true}}
+    }
+    if(fresh || tool==='browser_video_result') {
+      const abort=()=>{if(fresh)void this.release(job).catch(()=>{})}
+      signal.addEventListener('abort',abort,{once:true})
+      try{
+        if(job.stage!=='failed' && !fresh)await this.check(job,signal)
+        await waitBriefly(job.work,args.waitMs??12000,signal)
+        if(job.error){const error=job.error;await this.release(job);throw error}
+        if(!this.jobs.has(job.id))throw cancelled()
+        const state=this.state(job)
+        if(job.stage!=='ready')return {data:{...state,next:'browser_video_result'}}
+        this.resetExpiry(job)
+        const {jpeg,...overview}=job.overview!
+        return {data:{...state,source:job.source.url,video:job.meta,overview,expiresAfterMinutes:15,
+          note:'按从左到右、从上到下的顺序查看。时间单位为秒。切镜点是估计值，未分析音轨。'},images:[jpeg]}
+      }finally{signal.removeEventListener('abort',abort)}
+    }
+    if(job.error)throw job.error
+    if(job.stage!=='ready' || job.operation)throw busy()
+    const active=AbortSignal.any([signal,job.controller.signal])
+    clearTimeout(job.timer)
+    job.operation=this.use(job,tool,args,active)
+    try{return await job.operation}
+    finally{
+      job.operation=undefined
+      if(this.jobs.has(job.id)){
+        if(job.controller.signal.aborted)await this.release(job)
+        else this.resetExpiry(job)
+      }
+    }
+  }
+
+  private async use(job:Job,tool:string,args:Args,signal:AbortSignal):Promise<VideoReply> {
+    const save=tool==='browser_save_video'
+    await this.check(job,signal,save)
+    await job.space!.verify()
+    const cwd=job.space!.dir
+    if(save){
+      const check=async()=>this.check(job,signal,true)
+      const data=await saveVideo(cwd,job.meta!,job.overview!,job.source.url,args.folder,signal,check)
+      return {data}
+    }
+    if(tool!=='browser_video_frames')throw new BrowserError('UNKNOWN_TOOL','未知的视频操作。')
+    return this.guarded(job,signal,async()=>{
+      const images:Buffer[]=[]
+      const frames=[]
+      let size=0
+      for(const seconds of args.times){
+        const {jpeg,...time}=await this.engine.frame({cwd,ffmpeg:job.bins.ffmpeg,signal,meta:job.meta!},seconds)
+        size+=jpeg.length
+        if(size>6*1024*1024)throw new BrowserError('VIDEO_TOO_LARGE','帧图总大小过大，请减少取帧数量。')
+        images.push(jpeg)
+        frames.push(time)
+      }
+      return {data:{videoId:job.id,frames},images}
+    })
+  }
+}

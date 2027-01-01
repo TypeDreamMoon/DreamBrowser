@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test,type TestContext} from 'node:test'
 import {randomUUID} from 'node:crypto'
-import {mkdir,mkdtemp,writeFile,readFile,rm,readdir} from 'node:fs/promises'
+import {mkdir,mkdtemp,writeFile,readFile,rm,readdir,link} from 'node:fs/promises'
 import {resolve,join,dirname} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
@@ -26,6 +26,9 @@ async function mount(t:TestContext,overrides:Partial<VideoEngine>={}){
   await mkdir(temp)
   const prevTemp=process.env.DREAMBROWSER_VIDEO_TEMP
   const prevResearch=process.env.DREAMBROWSER_RESEARCH_DIR
+  const prevInbox=process.env.DREAMBROWSER_VIDEO_INBOX
+  const inbox=join(root,'inbox')
+  process.env.DREAMBROWSER_VIDEO_INBOX=inbox
   process.env.DREAMBROWSER_VIDEO_TEMP=temp
   process.env.DREAMBROWSER_RESEARCH_DIR=join(root,'research')
   t.after(async()=>{
@@ -33,6 +36,8 @@ async function mount(t:TestContext,overrides:Partial<VideoEngine>={}){
     else process.env.DREAMBROWSER_VIDEO_TEMP=prevTemp
     if(prevResearch===undefined)delete process.env.DREAMBROWSER_RESEARCH_DIR
     else process.env.DREAMBROWSER_RESEARCH_DIR=prevResearch
+    if(prevInbox===undefined)delete process.env.DREAMBROWSER_VIDEO_INBOX
+    else process.env.DREAMBROWSER_VIDEO_INBOX=prevInbox
     if(dirname(root)===base)await rm(root,{recursive:true,force:true,maxRetries:5})
   })
   const control={connected:true,paused:false,strict:false,allowAllSites:true,allowExport:false}
@@ -74,8 +79,31 @@ async function mount(t:TestContext,overrides:Partial<VideoEngine>={}){
     else assert.ok(!reply.isError,JSON.stringify(data.error))
     return {data,images:reply.content.filter(c=>c.type==='image')}
   }
-  return {run,info,control,client,temp}
+  return {run,info,control,client,temp,inbox}
 }
+
+test('inbox copies only the requested regular video and never contacts a site',async t=>{
+  const {run,info,control,inbox,temp}=await mount(t)
+  await mkdir(inbox)
+  const fileName='中文 素材.mov'
+  await writeFile(join(inbox,fileName),bytes)
+  await run('video_analyze',{url,transcribe:true},'SPEECH_SOURCE_REQUIRED')
+  control.allowAllSites=false
+  for(const name of ['../x.mp4','x:y.mp4','LPT².webm','con .mp4','A.txt','C:\\foo\\file.mkv','//net/movie.mp4'])
+    await run('video_analyze',{fileName:name},'INVALID_ARGUMENT')
+  await writeFile(join(inbox,'secret'),bytes)
+  await link(join(inbox,'secret'),join(inbox,'link.mp4'))
+  await run('video_analyze',{fileName:'link.mp4'},'VIDEO_INPUT_DENIED')
+  const {data}=await run('video_analyze',{fileName})
+  assert.equal(data.video.title,fileName)
+  assert.equal(data.downloadedBytes,bytes.length)
+  assert.equal(data.source,'inbox:'+fileName)
+  assert.equal(info.downloads,0)
+  await run('video_transcript',{videoId:data.videoId},'NO_TRANSCRIPT')
+  await run('video_release',{videoId:data.videoId})
+  assert.deepEqual(await readdir(temp),[])
+  assert.deepEqual(await readFile(join(inbox,fileName)),bytes)
+})
 
 test('MCP returns image blocks and actual timecodes, reuses one download and only persists on export',async t=>{
   const {run,info,control,temp}=await mount(t)

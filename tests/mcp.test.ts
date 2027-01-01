@@ -75,7 +75,7 @@ test('advertises the complete, closed tool surface and routes ordinary calls wit
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(),
     [...Object.keys(examples), 'browser_profiles', 'browser_save_article', 'browser_save_image',
-     'browser_video_analyze','browser_video_result','browser_video_frames','browser_save_video','browser_video_release'].sort());
+     'browser_video_analyze','browser_video_result','browser_video_frames','browser_video_transcript','browser_save_video','browser_video_release'].sort());
   assert.ok(tools.every(tool => tool.inputSchema.additionalProperties === false));
   const read = tools.find(tool => tool.name === 'browser_read')!;
   assert.equal(read.annotations?.readOnlyHint, true);
@@ -115,6 +115,8 @@ test('rejects malformed arguments and private operations before discovery or dis
   const invalid: Array<[string, Args]> = [
     ['browser_video_analyze',{}], ['browser_video_analyze',{tab,url:'https://youtu.be/abcd1234567'}],
     ['browser_video_analyze',{tab,extraArgs:'--exec'}], ['browser_video_analyze',{tab,cookies:'firefox'}],
+    ['browser_video_analyze',{fileName:'../../secrets.mp4'}],['browser_video_analyze',{fileName:'x.mp4',tab}],
+    ['browser_video_analyze',{tab,language:'en --flag'}],['browser_video_transcript',{videoId:tab,offset:-1}],
     ['browser_video_analyze',{tab,maxHeight:0}], ['browser_video_analyze',{tab,samples:99}],
     ['browser_video_result',{videoId:tab,waitMs:99999}], ['browser_video_frames',{videoId:tab,times:[]}],
     ['browser_video_frames',{videoId:tab,times:[-1]}],['browser_video_frames',{videoId:tab,times:[1,2,3,4,5,6,7]}],

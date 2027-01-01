@@ -5,12 +5,16 @@ import {mediaBinaries,type Binaries} from './video-process.js'
 import {downloadVideo,inspectVideo,type VideoMeta,type Quality} from './video-download.js'
 import {detailFrame,storyboard,type Overview} from './video-frames.js'
 import {workspace,saveVideo} from './video-store.js'
+import {importVideo} from './video-input.js'
+import {analyzeAudio,speechTools,type AudioAnalysis} from './video-audio.js'
 
 export type VideoReply={data:Result; images?:Buffer[]}
 type Call=(profileId:string,tool:string,args:Args,signal:AbortSignal)=>Promise<Result>
-type Phase='downloading'|'probing'|'sampling'|'ready'|'failed'
+type Phase='downloading'|'probing'|'sampling'|'audio'|'transcribing'|'ready'|'failed'
+type Input = VideoSource | {site:'local'; id:string; url:string}
 type Job={
-  id:string; profile:string; tab?:string; source:VideoSource; bins:Binaries
+  id:string; profile:string; tab?:string; source:Input; bins:Binaries
+  audio?:AudioAnalysis; speechOnly:boolean; transcribe:boolean; language:string
   stage:Phase; started:number; bytes:number; completed:number; total:number
   controller:AbortController; work:Promise<void>; space?:Awaited<ReturnType<typeof workspace>>
   meta?:VideoMeta; overview?:Overview; error?:BrowserError; operation?:Promise<VideoReply>
@@ -47,7 +51,7 @@ export class VideoJobs {
   private closed=false
   constructor(private readonly call:Call, private readonly engine:VideoEngine=tools){}
 
-  private async authorize(profile:string,tab:string|undefined,signal:AbortSignal,save=false,report:Args={}) {
+  private async authorize(profile:string,tab:string|undefined,signal:AbortSignal,save=false,report:Args={},local=false) {
     signal.throwIfAborted()
     const check=AbortSignal.any([signal,AbortSignal.timeout(7000)])
     const status=await this.call(profile,'browser_status',report,check)
@@ -57,7 +61,7 @@ export class VideoJobs {
     if(status.videoCancelled)throw cancelled()
     if(save && status.allowExport!==true)throw new BrowserError('EXPORT_DENIED','请先在侧边栏允许导出到本机。')
     if(!tab){
-      if(status.allowAllSites!==true)throw refused()
+      if(!local && status.allowAllSites!==true)throw refused()
       return
     }
     const {source}=await this.call(profile,'browser_tabs',{videoTab:tab},check)
@@ -70,7 +74,7 @@ export class VideoJobs {
   }
 
   private async check(job:Job,signal:AbortSignal,save=false,announce=false) {
-    const source=await this.authorize(job.profile,job.tab,signal,save,announce?progress(job):{})
+    const source=await this.authorize(job.profile,job.tab,signal,save,announce?progress(job):{},job.source.site==='local')
     if(source && source.url!==job.source.url)
       throw new BrowserError('TAB_CHANGED','视频来源已经变化，请重新开始分析。')
     signal.throwIfAborted()
@@ -132,17 +136,29 @@ export class VideoJobs {
       await this.check(job,signal,false,true)
       await this.guarded(job,signal,async()=>{
         signal.throwIfAborted()
-        await this.engine.download(job.bins,job.source,height,cwd,signal,n=>{job.bytes=n})
+        if(job.source.site==='local')await importVideo(job.source.id,cwd,signal,n=>{job.bytes=n})
+        else await this.engine.download(job.bins,job.source,height,cwd,signal,n=>{job.bytes=n},job.speechOnly)
         job.stage='probing'
         await this.check(job,signal,false,true)
         await job.space!.verify()
-        job.meta=await this.engine.inspect(job.bins,cwd,signal)
+        job.meta=await this.engine.inspect(job.bins,cwd,signal,job.source.site==='local'||job.speechOnly)
+        if(job.source.site==='local')job.meta.title=job.source.id
         job.stage='sampling'
         await this.check(job,signal,false,true)
         job.overview=await this.engine.preview({ffmpeg:job.bins.ffmpeg,cwd,signal,meta:job.meta},samples,(done,total)=>{
           job.completed=done
           job.total=total
         })
+        if(job.meta.audio){
+          job.stage=job.transcribe?'transcribing':'audio'
+          job.completed=0
+          job.total=Math.ceil(job.meta.duration/120)
+          await this.check(job,signal,false,true)
+          job.audio=await analyzeAudio(job.bins.ffmpeg,cwd,job.meta.duration,signal,job.transcribe,job.language,(done,total)=>{
+            job.completed=done
+            job.total=total
+          })
+        } else if(job.transcribe || job.speechOnly)job.overview.warnings.push('视频没有音轨，仅返回画面。')
       })
       job.stage='ready'
     }catch(error){
@@ -158,7 +174,9 @@ export class VideoJobs {
 
   private state(job:Job){
     return {videoId:job.id,taskId:job.id,stage:job.stage,startedAt:job.started,downloadedBytes:job.bytes,
-      framesReady:job.completed,framesTotal:job.total,working:!!job.operation}
+      framesReady:job.overview?.timestamps.length??job.completed,framesTotal:job.overview?.timestamps.length??job.total,
+      ...(job.stage==='audio'||job.stage==='transcribing'?{audioChunks:job.completed,totalChunks:job.total}:{}),
+      working:!!job.operation}
   }
 
   list(profile:string) {
@@ -173,17 +191,23 @@ export class VideoJobs {
   }
 
   private async start(profile:string,args:Args,signal:AbortSignal) {
-    const supplied=args.url!==undefined ? videoSource(args.url) : undefined
-    const fromTab=await this.authorize(profile,args.tab,signal)
+    const local=args.fileName!==undefined
+    const supplied:Input|undefined=local?{site:'local',id:args.fileName,url:'inbox:'+args.fileName}:
+      args.url!==undefined ? videoSource(args.url) : undefined
+    const fromTab=await this.authorize(profile,args.tab,signal,false,{},local)
     const source=supplied??fromTab
     if(!source || (supplied && fromTab))throw new BrowserError('INVALID_ARGUMENT','请指定视频网址或授权标签其中之一。')
-    const bins=await this.engine.binaries()
+    if(args.transcribe && !local && !args.speechOnly)
+      throw new BrowserError('SPEECH_SOURCE_REQUIRED','仅在用户确认是获准下载且不含音乐的语音视频时启用 speechOnly。已有带声视频请使用收件箱。')
+    const bins=await this.engine.binaries(local)
+    if(args.transcribe)await speechTools()
     signal.throwIfAborted()
     if(this.closed)throw cancelled()
     const running=[...this.jobs.values()].filter(job=>!['ready','failed'].includes(job.stage))
     if(running.length>=2)throw busy()
     if(this.jobs.size>=4)throw new BrowserError('VIDEO_CAPACITY','最多保留 4 个任务，请先释放不再使用的视频。')
     const job:Job={id:randomUUID(),profile,tab:args.tab,source,bins,started:Date.now(),stage:'downloading',
+      speechOnly:args.speechOnly===true,transcribe:args.transcribe===true,language:args.language??'auto',
       controller:new AbortController(),work:Promise.resolve(),bytes:0,completed:0,total:args.samples??12}
     this.jobs.set(job.id,job)
     job.work=this.prepare(job,args.maxHeight??'best',args.samples??12)
@@ -210,8 +234,10 @@ export class VideoJobs {
         if(job.stage!=='ready')return {data:{...state,next:'browser_video_result'}}
         this.resetExpiry(job)
         const {jpeg,...overview}=job.overview!
+        const {segments=[],...audio}=job.audio??{}
         return {data:{...state,source:job.source.url,video:job.meta,overview,expiresAfterMinutes:15,
-          note:'按从左到右、从上到下的顺序查看。时间单位为秒。切镜点是估计值，未分析音轨。'},images:[jpeg]}
+          ...(job.audio?{audio:{...audio,segmentCount:segments.length,preview:segments.slice(0,8)}}:{}),
+          note:'按从左到右、从上到下的顺序查看。时间单位为秒。切镜点和语音时间均为估计值。'},images:[jpeg]}
       }finally{signal.removeEventListener('abort',abort)}
     }
     if(job.error)throw job.error
@@ -236,8 +262,16 @@ export class VideoJobs {
     const cwd=job.space!.dir
     if(save){
       const check=async()=>this.check(job,signal,true)
-      const data=await saveVideo(cwd,job.meta!,job.overview!,job.source.url,args.folder,signal,check)
+      const data=await saveVideo(cwd,job.meta!,job.overview!,job.source.url,args.folder,signal,check,job.audio)
       return {data}
+    }
+    if(tool==='browser_video_transcript'){
+      if(!job.audio?.transcribed)throw new BrowserError('NO_TRANSCRIPT','此任务没有转录，请确认源视频有音轨并在分析时启用 transcribe。')
+      const offset=args.offset??0
+      const all=job.audio.segments
+      const segments=all.slice(offset,offset+(args.limit??50))
+      const next=offset+segments.length
+      return {data:{videoId:job.id,languages:job.audio.languages,segments,total:all.length,nextOffset:next<all.length?next:null}}
     }
     if(tool!=='browser_video_frames')throw new BrowserError('UNKNOWN_TOOL','未知的视频操作。')
     return this.guarded(job,signal,async()=>{

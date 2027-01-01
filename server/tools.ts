@@ -8,6 +8,7 @@ import pkg from '../package.json' with { type: 'json' };
 import { BrowserError, type Args, type Dispatch, type Result } from '../shared/types.js';
 import { decodeImage, isValidFolder } from './archive.js';
 import { VideoJobs, type VideoEngine } from './video-jobs.js';
+import {videoFileName} from './video-input.js';
 
 export interface Backend {
   profiles: typeof import('./client.js').profiles;
@@ -92,8 +93,12 @@ define('browser_save_image', '用户允许导出后，按同一页面的图片�
 }, 'add');
 const videoId = z.uuid().describe('同一 MCP 连接、同一 Chrome 个人资料中 browser_video_analyze 返回的 videoId。');
 const waitMs = z.int().min(0).max(20000).optional().describe('等待毫秒数，默认 12000。0 立即返回任务状态。');
-define('browser_video_analyze', '仅用于用户授权下载的公开视频。用 yt-dlp 临时下载无音轨画面，返回带时间码的分镜图和候选切镜点，供你分析。必须指定 url 或 tab 其中一个。未完成时用 browser_video_result 续查，不要重复下载。', {
-  ...profile, tab:tab.optional(), url:url.optional().describe('单个 B 站 BV/av 或 YouTube 视频 HTTPS 链接。请勿传入凭据或播放列表。'),
+define('browser_video_analyze', '仅处理用户指定且授权的单个视频。url、tab、fileName 三选一。返回分镜、切镜候选，可选音量统计和本地语音转录。未完成时用 browser_video_result 续查。', {
+  ...profile, tab:tab.optional(), url:url.optional().describe('B站、YouTube、Vimeo、Dailymotion、X、Instagram、抖音、TikTok、Twitch Clips 单视频 HTTPS 链接。'),
+  fileName:z.string().refine(videoFileName).optional().describe('仅限用户放入 VideoInbox 的视频文件名，禁止路径。'),
+  speechOnly:z.boolean().optional().describe('网络默认只下载画面。仅当用户明确确认视频仅含获准下载的语音、不含音乐时才可设 true 以保留语音。'),
+  transcribe:z.boolean().optional().describe('使用本机 whisper.cpp 生成时间轴字幕。网络视频还需满足 speechOnly。'),
+  language:z.string().regex(/^(auto|[a-z]{2,3})$/).optional().describe('转录语言，默认 auto。中文 zh、日语 ja、英语 en。'),
   samples:z.int().min(4).max(16).optional().describe('预览帧数，默认 12。'),
   maxHeight:z.union([z.int().positive(),z.literal('best')]).optional().describe('默认 best 选源站可用的最高画质，也可以按需指定最大像素高度。'),
   waitMs,
@@ -102,7 +107,10 @@ define('browser_video_result', '查询下载和分析进度。ready 后返回分
 define('browser_video_frames', '按秒提取 1 至 6 张清晰帧，按请求顺序返回图片及实际时间。适合核对动作、特效和运镜。', {
   ...profile, videoId, times:z.array(z.number().min(0)).min(1).max(6).describe('时间点列表，单位为秒，可带小数，不超过视频实际时长。'),
 },'read');
-define('browser_save_video', '用户明确要求保存且允许本地导出时，将分析过的无音轨视频、分镜图和清单写入研究目录。', {
+define('browser_video_transcript','按段读取已完成任务的语音转录，时间单位为秒。继续读取时将 nextOffset 传给 offset。',{
+  ...profile, videoId, offset:z.int().nonnegative().optional(), limit:z.int().min(1).max(100).optional(),
+},'read');
+define('browser_save_video', '用户明确要求保存且允许本地导出时，将视频、分镜图、清单和可用的 SRT 字幕写入研究目录。', {
   ...profile, videoId, folder,
 },'add');
 define('browser_video_release', '结束临时视频任务并清理临时文件，保留已导出的资料。分析完成后调用。', {
@@ -131,8 +139,8 @@ async function execute(backend: Backend, videos:VideoJobs, name: string, input: 
   const parsed = definition.schema.safeParse(input);
   if (!parsed.success) throw new BrowserError('INVALID_ARGUMENT', '参数与工具定义不符，请检查字段、类型和取值范围。');
   const { profileId, ...args } = parsed.data;
-  if (name === 'browser_video_analyze' && (!!args.url === !!args.tab))
-    throw new BrowserError('INVALID_ARGUMENT','请提供单个视频 URL 或一个授权 tab，两者选其一。');
+  if (name === 'browser_video_analyze' && [args.url,args.tab,args.fileName].filter(Boolean).length!==1)
+    throw new BrowserError('INVALID_ARGUMENT','视频 URL、授权 tab 和收件箱文件名必须三选一。');
   const profiles = await backend.profiles();
   signal.throwIfAborted();
   if (name === 'browser_profiles') return json({ profiles: profiles.map(({ profileId, label }) => ({ profileId, label })) });

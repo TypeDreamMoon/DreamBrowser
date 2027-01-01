@@ -74,6 +74,13 @@ try {
   }
   const state = await ui('state')
   assert.equal(state.profileId,profile.profileId)
+  assert.deepEqual(state.locations,{exportDir:'',inboxDir:''})
+  const paths={exportDir:join(run,'已选导出位置'),inboxDir:join(run,'测试收件箱')}
+  await mkdir(paths.inboxDir)
+  await ui('settings',{allowExport:true})
+  const updated=await ui('locations',paths)
+  assert.deepEqual(updated.locations,paths)
+  assert.equal(updated.allowExport,false)
   assert.ok(state.connected)
   assert.equal(state.allowAllSites,true)
   assert.equal(state.allowedOrigins.length,0)
@@ -86,7 +93,8 @@ try {
   assert.equal(selected.media.enabled,false)
   const publicState=await call('browser_status')
   assert.equal(publicState.speechEnabled,false)
-  assert.ok(!('mediaConfig' in publicState) && !JSON.stringify(publicState).includes('缓存'))
+  assert.ok(!('mediaConfig' in publicState) && !('locations' in publicState))
+  assert.doesNotMatch(JSON.stringify(publicState),/缓存|已选导出位置|测试收件箱/)
   const automatic = await call('browser_open',{url})
   assert.match((await call('browser_read',{tab:automatic.tab})).markdown,/MARKER_START/)
   await ui('settings',{allowAllSites:false})
@@ -111,6 +119,8 @@ try {
   assert.equal(own.cacheDir,'')
   assert.equal(own.modelDir,'')
   assert.equal(own.enabled,false)
+  assert.deepEqual(await otherPanel.evaluate(async()=>(
+    await chrome.runtime.sendMessage({type:'ui',action:'state'})).result.locations),{exportDir:'',inboxDir:''})
   await call('browser_tabs',{},'PROFILE_REQUIRED')
   const A = {profileId:profile.profileId}
   const B = {profileId:other.profileId}
@@ -159,7 +169,7 @@ try {
   assert.equal((await call('browser_status',B)).screenshotSessions,0)
   console.log('PASS no debugger during input, one retained connection across four captures, other profile unaffected')
   const archive=await call('browser_save_article',{...input,folder:'测试'})
-  assert.ok(archive.articlePath.startsWith(env.DREAMBROWSER_RESEARCH_DIR))
+  assert.ok(archive.articlePath.startsWith(paths.exportDir))
   assert.match(await readFile(archive.articlePath,'utf8'),/MARKER_START[\s\S]*MARKER_END/)
   assert.equal(archive.imageCount,2)
   assert.equal(archive.codeCount,1)
@@ -215,8 +225,10 @@ try {
   assert.equal(restored.tabCount,0)
   assert.equal(restored.allowExport,false)
   assert.equal(restored.allowAllSites,false)
-  const settings=await (await first.openPanel()).evaluate(async()=>(
-    await chrome.runtime.sendMessage({type:'ui',action:'state'})).result.media)
+  const afterRestart=await (await first.openPanel()).evaluate(async()=>(
+    await chrome.runtime.sendMessage({type:'ui',action:'state'})).result)
+  assert.deepEqual(afterRestart.locations,paths)
+  const settings=afterRestart.media
   assert.equal(settings.cacheDir,folders.cacheDir)
   assert.equal(settings.modelDir,folders.modelDir)
   assert.equal(settings.enabled,false)

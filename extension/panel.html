@@ -112,10 +112,29 @@
         <p id="captureStatus"></p>
         <label class="toggle"><span>严格模式</span><input type="checkbox" role="switch" id="strict" aria-describedby="strictInfo" disabled></label>
         <p id="strictInfo">开启后仅允许读取，禁止控制、截图、打开、跳转或关闭页面。关闭后会恢复已有的控制授权。</p>
-        <label class="toggle"><span>允许导出到本机</span><input type="checkbox" role="switch" id="allowExport" aria-describedby="exportInfo" disabled></label>
-        <p id="exportInfo">允许 MCP 客户端保存文章、图片、视频（可能含音轨）、分镜图和字幕。默认目录为 <bdi>J:\Research</bdi>，可由本机配置更改。导出权限只在本次 Chrome 会话有效，浏览器重启后需重新授权。</p>
-        <p>开启严格模式或关闭导出会取消所有进行中的任务。</p>
       </div>
+      <h2>文件与导出</h2>
+      <form class="card" id="locationsForm">
+        <label for="exportDir">导出目录</label>
+        <div class="path-field">
+          <input id="exportDir" type="text" dir="ltr" placeholder="未设置" autocomplete="off" spellcheck="false" maxlength="1024" aria-describedby="exportHint">
+          <button type="button" id="chooseExport" aria-label="选择导出目录">选择</button>
+        </div>
+        <p id="exportHint">保存文章、配图、视频、分镜和字幕。更换目录后需重新开启导出。</p>
+        <label for="inboxDir">视频收件箱</label>
+        <div class="path-field">
+          <input id="inboxDir" type="text" dir="ltr" placeholder="未设置" autocomplete="off" spellcheck="false" maxlength="1024" aria-describedby="inboxHint">
+          <button type="button" id="chooseInbox" aria-label="选择视频收件箱">选择</button>
+        </div>
+        <p id="inboxHint">只读取你指定的文件，原件不变。未设置时不从导出目录查找视频。</p>
+        <div class="buttons">
+          <button type="button" id="clearLocations" class="quiet" disabled>清空</button>
+          <button type="submit" id="saveLocations" disabled>保存目录</button>
+        </div>
+        <p id="locationStatus" role="status"></p>
+        <label class="toggle"><span>允许导出到本机</span><input type="checkbox" role="switch" id="allowExport" aria-describedby="exportInfo" disabled></label>
+        <p id="exportInfo">默认关闭。仅能写入你选择或手动配置的目录。浏览器重启后需重新授权。</p>
+      </form>
       <h2>当前 Chrome 个人资料</h2>
       <form id="profileForm" class="card">
         <label for="label">在 MCP 中显示的名称</label>

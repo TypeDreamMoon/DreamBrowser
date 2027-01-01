@@ -1,6 +1,6 @@
-import type {MediaPanel} from '../shared/types.js'
+import type {FileLocations,MediaPanel} from '../shared/types.js'
 
-type Choice = 'pickCache'|'pickModel'
+type Choice = 'pickCache'|'pickModel'|'pickExport'|'pickInbox'
 type Invoke = (action:string, args:Record<string,unknown>, ok:()=>void, fail:(message:string)=>void)=>void
 
 export function mediaPanel(doc:Document, invoke:Invoke, choose?:(action:Choice)=>Promise<string|null>){
@@ -8,13 +8,33 @@ export function mediaPanel(doc:Document, invoke:Invoke, choose?:(action:Choice)=
   const button=(id:string)=>el(id) as HTMLButtonElement
   const field=(id:string)=>el(id) as HTMLInputElement
   const cache=field('cacheDir'),model=field('modelDir')
+  const output=field('exportDir'),inbox=field('inboxDir')
+  const fileMessage=(message:string,error=false)=>{
+    el('locationStatus').textContent=message
+    el('locationStatus').classList.toggle('failed',error)
+  }
   const pathMessage=(message:string,error=false)=>{
     el('pathStatus').textContent=message
     el('pathStatus').classList.toggle('failed',error)
   }
   let state:MediaPanel|undefined
-  let busy=false,editing=false,picking=false,actionError=''
+  let locations:FileLocations|undefined
+  let busy=false,editing=false,picking=false,editingFiles=false,actionError=''
+  function renderFiles(){
+    if(locations && !editingFiles){
+      output.value=locations.exportDir
+      inbox.value=locations.inboxDir
+    }
+    const dirty=!!locations && (output.value.trim()!==locations.exportDir || inbox.value.trim()!==locations.inboxDir)
+    const locked=busy||picking||!locations
+    output.disabled=inbox.disabled=locked
+    button('chooseExport').disabled=button('chooseInbox').disabled=locked||!choose
+    button('saveLocations').disabled=locked||!dirty
+    button('clearLocations').disabled=locked||(!output.value&&!inbox.value)
+    if(locations)field('allowExport').disabled=locked||(!field('allowExport').checked&&output.value.trim()!==locations.exportDir)
+  }
   function render(){
+    renderFiles()
     const s=state
     if(s && !editing){
       cache.value=s.cacheDir
@@ -65,15 +85,38 @@ export function mediaPanel(doc:Document, invoke:Invoke, choose?:(action:Choice)=
     render()
   }
   cache.oninput=model.oninput=edit
-  for(const [id,action,input] of [['chooseCache','pickCache',cache],['chooseModel','pickModel',model]] as const){
+  function editFiles(){
+    editingFiles=!!locations && (output.value!==locations.exportDir||inbox.value!==locations.inboxDir)
+    fileMessage(editingFiles?'请保存目录后再使用。':'')
+    renderFiles()
+  }
+  output.oninput=inbox.oninput=editFiles
+  button('clearLocations').onclick=()=>{
+    output.value=inbox.value=''
+    editFiles()
+    if(editingFiles)fileMessage('保存后清空目录设置，已有文件不变。')
+  }
+  el('locationsForm').onsubmit=event=>{
+    event.preventDefault()
+    if(button('saveLocations').disabled)return
+    const changed=output.value.trim()!==locations?.exportDir
+    const wasAllowed=field('allowExport').checked
+    invoke('locations',{exportDir:output.value.trim(),inboxDir:inbox.value.trim()},()=>{
+      editingFiles=false
+      fileMessage(changed&&wasAllowed?'已保存目录。导出已关闭，请重新授权。':'已保存目录设置。')
+    },message=>fileMessage(message,true))
+  }
+  for(const [id,action,input] of [['chooseCache','pickCache',cache],['chooseModel','pickModel',model],
+    ['chooseExport','pickExport',output],['chooseInbox','pickInbox',inbox]] as const){
+    const isFileField=input===output||input===inbox
     button(id).onclick=async()=>{
       if(!choose || picking)return
       picking=true
       render()
       try{
         const path=await choose(action)
-        if(path){input.value=path;edit()}
-      }catch{pathMessage('无法选择文件夹，请手动填写本地目录。',true)}
+        if(path){input.value=path;isFileField?editFiles():edit()}
+      }catch{(isFileField?fileMessage:pathMessage)('无法选择文件夹，请手动填写本地目录。',true)}
       finally{picking=false;render()}
     }
   }
@@ -111,6 +154,8 @@ export function mediaPanel(doc:Document, invoke:Invoke, choose?:(action:Choice)=
   button('mediaSettings').onclick=()=>select(true)
   return {
     refresh(){if(!el('mediaView').hidden)inspect()},
-    update(s:MediaPanel|undefined,pending:boolean){state=s;busy=pending;render()}
+    update(s:MediaPanel|undefined,files:FileLocations|undefined,pending:boolean){
+      state=s;locations=files;busy=pending;render()
+    }
   }
 }

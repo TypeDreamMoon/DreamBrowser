@@ -122,16 +122,16 @@ input:not([type=checkbox]), #allow { width: 100% }
 .settings-tabs { display: flex; gap: 3px; padding: 3px; background: var(--border); border-radius: 11px }
 .settings-tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 6px }
 .settings-tabs button[aria-pressed=true] { color: var(--accent); background: var(--paper); box-shadow: var(--shadow) }
-#mediaForm label { display: block }
-#mediaForm p + label { margin-top: 16px }
+#mediaForm label, #locationsForm label:not(.toggle) { display: block }
+#mediaForm p + label, #locationsForm p + label { margin-top: 16px }
 .path-field { display: flex; gap: 7px; margin-top: 7px }
 .path-field input { flex: 1; font-size: 12px; min-width: 0; padding-inline: 9px }
 .path-field button { font-size: 12px; padding: 7px 10px }
-#mediaView .buttons { margin-bottom: 0 }
+#mediaView .buttons, #locationsForm .buttons { margin-bottom: 0 }
 .speech strong { font-size: 14px }
-#pathStatus, #speechMessage { color: var(--accent) }
-#pathStatus:empty, #speechMessage:empty { display: none }
-#pathStatus.failed, #speechMessage.failed { color: var(--danger) }
+#pathStatus, #speechMessage, #locationStatus { color: var(--accent) }
+#pathStatus:empty, #speechMessage:empty, #locationStatus:empty { display: none }
+#pathStatus.failed, #speechMessage.failed, #locationStatus.failed { color: var(--danger) }
 #speechStatus[data-state=off] { background: var(--bg); color: var(--muted) }
 #speechStatus[data-state=error] { background: var(--warnBg); color: var(--warn) }
 #speechProgress { margin-top: 13px }

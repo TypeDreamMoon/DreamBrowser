@@ -6,7 +6,7 @@ type Reply = { ok: true, result: State } | { ok: false, error: { code: string, m
 export interface PanelApi {
   active(): Promise<Tab | undefined>
   request(pattern: string): Promise<boolean>
-  choose?(action:'pickCache'|'pickModel'): Promise<string|null>
+  choose?(action:'pickCache'|'pickModel'|'pickExport'|'pickInbox'): Promise<string|null>
   send(message: {type: 'ui', action: string, [key: string]: unknown}): Promise<Reply>
 }
 
@@ -229,7 +229,7 @@ export function startPanel(doc: Document, api: PanelApi) {
     }
     if (!editing) label.value = s?.label || ''
     el('profileId').textContent = s?.profileId || ''
-    media.update(s?.media,busy)
+    media.update(s?.media,s?.locations,busy)
     if (s) renderLists(s)
     for (const control of doc.querySelectorAll<HTMLButtonElement>('li button')) control.disabled = busy || !s
     renderCurrent()

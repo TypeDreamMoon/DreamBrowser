@@ -35,7 +35,8 @@ try {
       const {grants,allowedOrigins,strict,allowExport,connected,lastError} = reply.result
       return {title:document.title,grants,allowedOrigins,strict,allowExport,allowAllSites:reply.result.allowAllSites,
         showPointer:reply.result.showPointer,videoIntegration:reply.result.videoIntegration,
-        videoProtocol:reply.result.videoProtocol,media:reply.result.media,connected,notified:!!lastError}
+        videoProtocol:reply.result.videoProtocol,media:reply.result.media,locations:reply.result.locations,
+        connected,notified:!!lastError}
     })
     let current = await inspect()
     for(let i=0;i<60 && !current.connected && !current.notified;i++){
@@ -49,6 +50,7 @@ try {
     assert.equal(current.videoIntegration,true)
     assert.equal(current.videoProtocol,2)
     assert.deepEqual(current.media,{cacheDir:'',modelDir:'',enabled:false,phase:'unknown'})
+    assert.deepEqual(current.locations,{exportDir:'',inboxDir:''})
     assert.equal(current.allowExport,false)
     assert.deepEqual(current.allowedOrigins,[])
     assert.deepEqual(current.grants,[])

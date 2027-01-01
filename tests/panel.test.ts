@@ -27,7 +27,7 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
   const api: PanelApi = {
     async active() { return { ...active } },
     async request(pattern) { patterns.push(pattern); return true },
-    async choose(action){return action==='pickCache'?'D:\\工作资料\\缓存':'E:\\Models'},
+    async choose(action){return {pickCache:'D:\\工作资料\\缓存',pickModel:'E:\\Models',pickExport:'D:\\导出',pickInbox:'E:\\素材'}[action]},
     async send(message) {
       const { type, action, ...args } = message
       assert.equal(type, 'ui')
@@ -35,6 +35,10 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
       switch (action) {
         case 'state': break
         case 'settings': Object.assign(state, args); break
+        case 'locations':
+          if(state.locations?.exportDir!==args.exportDir)state.allowExport=false
+          state.locations={exportDir:String(args.exportDir),inboxDir:String(args.inboxDir)}
+          break
         case 'mediaInspect': break
         case 'mediaSave':
           if(args.cacheDir==='bad')return {ok:false,error:{code:'BAD',message:'请选择本地磁盘。'}}
@@ -211,6 +215,31 @@ test('site permissions checked in limited mode, denied requests never reach the 
   get('origins').querySelector('button')!.click()
   await settle()
   assert.deepEqual(messages.at(-1), { type: 'ui', action: 'removeOrigin', origin: 'http://localhost:8123' })
+})
+
+test('general settings have no machine paths, only persist chosen locations and clear without deleting files',async t=>{
+  const {click,get,panel,state,messages,doc}=await mount(t,{locations:{exportDir:'',inboxDir:''}})
+  await click('settings')
+  assert.doesNotMatch(doc.body.textContent!,/\b[A-Z]:[\\/]/)
+  assert.equal(get('exportDir').value,'')
+  assert.equal(get('inboxDir').value,'')
+  assert.equal(get('saveLocations').disabled,true)
+  await click('chooseExport')
+  await click('chooseInbox')
+  await panel.refresh()
+  assert.equal(get('exportDir').value,'D:\\导出')
+  assert.equal(get('inboxDir').value,'E:\\素材')
+  assert.equal(get('allowExport').disabled,true)
+  await click('saveLocations')
+  assert.deepEqual(messages.at(-1),{type:'ui',action:'locations',exportDir:'D:\\导出',inboxDir:'E:\\素材'})
+  assert.equal(get('allowExport').checked,false)
+  await click('allowExport')
+  assert.equal(get('allowExport').checked,true)
+  await click('clearLocations')
+  assert.equal(state.locations?.exportDir,'D:\\导出')
+  await click('saveLocations')
+  assert.equal(get('allowExport').checked,false)
+  assert.deepEqual(state.locations,{exportDir:'',inboxDir:''})
 })
 
 test('media fields survive polling, selection, validation failure and explicit reset',async t=>{

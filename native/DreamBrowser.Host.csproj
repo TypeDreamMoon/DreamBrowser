@@ -7,4 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\shared\speech-package.json" LogicalName="DreamBrowser.Speech" />
+  </ItemGroup>
 </Project>

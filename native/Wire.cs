@@ -37,7 +37,7 @@ internal static class Wire
         return JsonDocument.Parse(payload);
     }
 
-    private static bool HasKeys(JsonElement obj, params string[] keys)
+    public static bool HasKeys(JsonElement obj, params string[] keys)
     {
         if (obj.ValueKind != JsonValueKind.Object) return false;
         var remaining = new HashSet<string>(keys, StringComparer.Ordinal);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { Readable } from 'node:stream'
@@ -156,6 +156,47 @@ describe('Windows Native Messaging host', { skip: process.platform !== 'win32' }
       assert.equal((await host.closed)[0],1)
       assert.equal(readFileSync(path,'utf8'),contents)
     }
+  })
+
+  test('setup is a separate origin-checked port and does not publish a browser or install on inspection', async t=>{
+    const cacheDir=join(dir,'缓存 A'), modelDir=join(dir,'模型 B')
+    const setup=async(overrides:Record<string,unknown>={})=>{
+      const host=launch(t)
+      host.child.stdin.end(frame({kind:'media',version:1,action:'inspect',cacheDir,modelDir,...overrides}))
+      const result=await host.read()
+      assert.equal((await host.closed)[0],0)
+      return result
+    }
+    const info=await setup()
+    assert.equal(info.ok,true)
+    assert.equal(info.target,join(modelDir,'DreamBrowser-Whisper'))
+    assert.equal(info.installed,false)
+    assert.equal(existsSync(cacheDir),false)
+    assert.equal(existsSync(modelDir),false)
+    assert.equal((await setup({action:'install',url:'https://example.invalid/'})).ok,false)
+    for(const path of ['..\\secret','C:\\foo\\..\\test','\\\\server\\x','C:\\test\\nul.txt',info.target])
+      assert.equal((await setup({cacheDir:path})).ok,false)
+    const link=join(dir,'not-a-folder')
+    symlinkSync(dir,link,'junction')
+    assert.equal((await setup({modelDir:join(link,'models')})).ok,false)
+    mkdirSync(info.target,{recursive:true})
+    writeFileSync(join(info.target,'notes'),'keep')
+    assert.equal((await setup({action:'install'})).code,'SPEECH_DIRECTORY_OCCUPIED')
+    assert.equal(readFileSync(join(info.target,'notes'),'utf8'),'keep')
+    const host=await ready(t)
+    const {pipe,read}=await connect(t,host.profileId)
+    pipe.write(frame({...request(),tool:'mediaInstall'}))
+    assert.equal((await read()).error.code,'INVALID_REQUEST')
+  })
+
+  test('untrusted offline speech archive fails before extraction and removes staging and lock',()=>{
+    const source=join(dir,'offline'),dest=join(dir,'install')
+    mkdirSync(source)
+    writeFileSync(join(source,'whisper-bin-x64.zip'),'corrupted')
+    const result=spawnSync(exe,['--install-speech',dest,source],{windowsHide:true,encoding:'utf8',timeout:10000})
+    assert.equal(result.status,1)
+    assert.match(result.stdout,/SPEECH_INTEGRITY/)
+    assert.deepEqual(readdirSync(dest),[])
   })
 
   test('handles probes, fragmented requests, concurrent clients, reversed replies and a >1 MiB result', async t => {

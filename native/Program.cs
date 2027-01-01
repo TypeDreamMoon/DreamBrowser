@@ -70,10 +70,23 @@ internal static class Program
     {
         try
         {
+            if (OperatingSystem.IsWindows() && args.Length == 3 && args[0] == "--install-speech")
+                return await MediaSetup.InstallLocal(args[1], args[2]);
             if (!OperatingSystem.IsWindows() || args.Length == 0 || !IsAllowedOrigin(args[0])) return 2;
             var input = Console.OpenStandardInput();
             var output = Console.OpenStandardOutput();
-            var (profileId, label) = Wire.Hello(await Wire.Read(input, 4096, CancellationToken.None));
+            var first = await Wire.Read(input, 16384, CancellationToken.None);
+            using (var packet = Wire.Parse(first))
+            {
+                var msg = packet.RootElement;
+                if (msg.TryGetProperty("kind", out var kind) && kind.GetString() == "media")
+                {
+                    await MediaSetup.Run(msg, input, output);
+                    return 0;
+                }
+            }
+            if (first.Length > 4096) return 1;
+            var (profileId, label) = Wire.Hello(first);
             var broker = new Broker("dreambrowser-v1-" + profileId);
             using var initial = broker.Listen(first: true);
             var accepting = broker.Accept(initial);

@@ -20,7 +20,7 @@ test('sampling spans beginning to end and preserves the strongest separated cuts
   assert.equal(timeLabel(.75),'00:00.750')
 })
 
-const tools=await mediaBinaries().catch(()=>undefined)
+const tools=await mediaBinaries(true).catch(()=>undefined)
 test('decode a synthetic silent clip, verify real cut times and seek to the next actual frame',
   {skip:!tools && 'optional media tools are not installed',timeout:40000},async t=>{
     const root=resolve('.tmp/video-frames')

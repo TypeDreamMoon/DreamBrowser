@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { access, stat, statfs } from 'node:fs/promises'
 import { constants, createWriteStream } from 'node:fs'
-import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { BrowserError } from '../shared/types.js'
@@ -16,11 +16,8 @@ const names: Record<MediaBinary,string> = {
 async function locate(binary: MediaBinary) {
   const file = binary + (win ? '.exe' : '')
   const explicit = process.env[names[binary]]
-  const dirs = (process.env.PATH || '').split(delimiter).filter(isAbsolute)
-  if (win) {
-    dirs.push(join(process.env.ProgramFiles || 'C:\\Program Files','ffmpeg','bin'))
-    dirs.push(join(homedir(),'.stacher'))
-  }
+  const portable = join(dirname(fileURLToPath(import.meta.url)),'tools')
+  const dirs = [portable,...(process.env.PATH || '').split(delimiter).filter(isAbsolute)]
   for (const path of explicit ? [explicit] : dirs.map(d=>join(d,file))) {
     if (!isAbsolute(path) || /^[/\\]{2}/.test(path) || (win && !/^[a-z]:[\\/].+\.exe$/i.test(path))) continue
     try {
@@ -78,10 +75,17 @@ function terminate(child: ReturnType<typeof spawn>) {
     try { process.kill(-child.pid,'SIGKILL') } catch { child.kill('SIGKILL') }
     return
   }
-  const killer = spawn(join(process.env.SystemRoot || 'C:\\Windows','System32','taskkill.exe'),
+  const system=windowsSystem()
+  if(!system){child.kill();return}
+  const killer = spawn(join(system,'taskkill.exe'),
     ['/PID',String(child.pid),'/T','/F'],{windowsHide:true,shell:false,stdio:'ignore'})
   killer.on('error',()=>child.kill())
   killer.once('close',()=>{if(child.exitCode===null)child.kill()})
+}
+
+function windowsSystem(){
+  const root=process.env.SystemRoot || process.env.WINDIR
+  return win && root && /^[a-z]:[\\/]/i.test(root) ? join(root,'System32') : undefined
 }
 
 export async function mediaRun(exe:string, args:string[], options:RunOptions):Promise<Buffer> {
@@ -89,11 +93,12 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
   if(output)await checkSpace(cwd)
   signal.throwIfAborted()
   const failure = () => new BrowserError('VIDEO_PROCESS_FAILED','视频工具执行失败。请检查文件格式与依赖版本。')
+  const system=windowsSystem()
+  if(win && !system)throw new BrowserError('VIDEO_SYSTEM_PATH','找不到 Windows 系统目录，请检查 MCP 启动环境。')
   const env:NodeJS.ProcessEnv = {
     TEMP:cwd, TMP:cwd, TMPDIR:cwd, HOME:cwd, USERPROFILE:cwd, XDG_CACHE_HOME:cwd,
     LANG:'C.UTF-8', PYTHONUTF8:'1', NO_COLOR:'1',
-    PATH:[dirname(exe),dirname(process.execPath),...(win ?
-      [join(process.env.SystemRoot || 'C:\\Windows','System32')] : ['/usr/bin','/bin'])].join(delimiter)
+    PATH:[dirname(exe),dirname(process.execPath),...(system?[system]:[])].join(delimiter)
   }
   for(const key of ['SystemRoot','WINDIR','SystemDrive','PATHEXT','COMSPEC']) if(process.env[key])env[key]=process.env[key]
   const child=spawn(exe,args,{cwd,env,stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true,detached:!win})

@@ -2,8 +2,8 @@
 // including inactive tabs. This private pipe leaves visibility and focus untouched.
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, readdir, stat } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -36,16 +36,32 @@ export class Scope {
   }
 }
 
-export async function launchExtension(extensionPath: string, run: string, executablePath =
-  process.env.DREAMBROWSER_CHROMIUM || join(process.env.LOCALAPPDATA ?? '',
-    'ms-playwright/chromium-1228/chrome-win64/chrome.exe'), initialPage = 'about:blank') {
+async function testBrowser(){
+  if(process.env.DREAMBROWSER_CHROMIUM)return process.env.DREAMBROWSER_CHROMIUM
+  const root=process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    (process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA,'ms-playwright'))
+  if(root && isAbsolute(root)){
+    const builds=(await readdir(root,{withFileTypes:true}).catch(()=>[]))
+      .filter(d=>d.isDirectory() && /^chromium-\d+$/.test(d.name))
+      .sort((a,b)=>Number(b.name.slice(9))-Number(a.name.slice(9)))
+    for(const {name} of builds){
+      for(const binary of ['chrome-win64','chrome-win']){
+        const file=join(root,name,binary,'chrome.exe')
+        if(await stat(file).then(s=>s.isFile(),()=>false))return file
+      }
+    }
+  }
+  throw Error('Set DREAMBROWSER_CHROMIUM to an isolated Chrome for Testing executable.')
+}
+
+export async function launchExtension(extensionPath: string, run: string, executablePath?:string, initialPage = 'about:blank') {
   if (initialPage !== 'about:blank' && !/^http:\/\/127\.0\.0\.1:\d+\/work$/.test(initialPage)) {
     throw new Error('Only a loopback work fixture is allowed')
   }
   const extension = resolve(extensionPath)
   const profile = resolve(run, 'profile')
   await mkdir(profile) // refuse a reused or existing browser profile
-  return launchIsolated(extension, run, executablePath, initialPage, profile)
+  return launchIsolated(extension, run, executablePath || await testBrowser(), initialPage, profile)
 }
 
 // Run only in CI's disposable virtual X server. Never touch a user's desktop

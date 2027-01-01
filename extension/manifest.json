@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DreamBrowser",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "description": "按资料和页面授权，在 Chrome 后台阅读、操作和整理研究资料。",
   "minimum_chrome_version": "132",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApKq0erTIfXLpfYVdWCfF+uPWl6oUAwvgbt4+3XXa6hIp4CEwhTbNF9rsu8PcqBhZ3xUgDefmGvIo2/ziFuKazye0VeJJQaxrhHQ+fThtmuf0JaYC+HcR3/6YX2e53Vnn6QI8qxffohtq9ocaNzGG1+SB945sylFmhBHCyur9Deh/jqU+47PftfUbT7AIKNM8CWeNIHfFHmYFp/b5+DLoRUbLOLme1lOYPNcdiUkjfkJjZ7GLgeMnwM8ifKpgullPBq5SJCme1QeOS+yYqQ3fFMr4W1j4vJvZbs4tn6X1nPOufPiF/z8pcqlcTiwHbdvPCJsqkjTqQh4X+jAJdt5uFwIDAQAB",

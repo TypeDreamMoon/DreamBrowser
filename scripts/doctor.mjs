@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url'
+import { mediaBinaries } from '../server/video-process.js'
 
 const transport = new StdioClientTransport({
   command: process.execPath,
@@ -14,6 +15,12 @@ try {
   const {structuredContent: result, isError} = await client.callTool({name:'browser_profiles',arguments:{}})
   if (isError || !Array.isArray(result?.profiles)) throw Error('profile discovery failed')
   console.log('MCP stdio 正常，已发现 ' + tools.tools.length + ' 个工具。')
+  try {
+    await mediaBinaries()
+    console.log('已发现可选视频工具 yt-dlp、FFmpeg 和 ffprobe。')
+  } catch {
+    console.log('缺少可选视频工具。请检查 yt-dlp、FFmpeg 和 ffprobe 路径。网页功能不受影响。')
+  }
   const profiles = result.profiles
   if (!profiles.length) {
     console.log('Chrome 尚未连接。请核对扩展 ID、宿主注册和侧边栏的连接状态，点击「重新连接」。')
@@ -28,7 +35,8 @@ try {
         ' · 已授权 ' + status.tabCount + ' 个网页 · 严格模式' + (status.strict?'开':'关') +
         ' · 站点范围 ' + (status.allowAllSites ? '所有网站' : '仅指定站点') +
         ' · AI 指针' + (status.showPointer === undefined ? '待重载' : status.showPointer ? '开' : '关') +
-        ' · 截图调试' + (status.allowScreenshots === undefined ? '待重载' : status.allowScreenshots ? '连接数 ' + status.screenshotSessions : '关'))
+        ' · 截图调试' + (status.allowScreenshots === undefined ? '待重载' : status.allowScreenshots ? '连接数 ' + status.screenshotSessions : '关') +
+        ' · 视频标签' + (status.videoIntegration ? '已就绪' : '待重载'))
     }
   }
 } catch {

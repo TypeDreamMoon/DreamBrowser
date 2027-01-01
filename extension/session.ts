@@ -92,7 +92,7 @@ export class Session {
         progress:entry.stopped?'正在取消':entry.progress})
     }
     return {
-      connected: this.connected, ...this.identity, allowExport: this.allowExport,
+      connected: this.connected, ...this.identity, allowExport: this.allowExport, videoIntegration:true,
       tasks,
       recent: this.recent.slice(), lastError: this.lastError,
       tabCount: this.grants.size, originCount: this.allowedOrigins.length, screenshotSessions:screenshotSessions()

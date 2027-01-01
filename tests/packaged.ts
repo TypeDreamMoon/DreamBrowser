@@ -34,7 +34,7 @@ try {
       if (!reply.ok) throw Error('Panel state unavailable')
       const {grants,allowedOrigins,strict,allowExport,connected,lastError} = reply.result
       return {title:document.title,grants,allowedOrigins,strict,allowExport,allowAllSites:reply.result.allowAllSites,
-        showPointer:reply.result.showPointer,connected,notified:!!lastError}
+        showPointer:reply.result.showPointer,videoIntegration:reply.result.videoIntegration,connected,notified:!!lastError}
     })
     let current = await inspect()
     for(let i=0;i<60 && !current.connected && !current.notified;i++){
@@ -45,6 +45,7 @@ try {
     assert.equal(current.strict,false)
     assert.equal(current.allowAllSites,true)
     assert.equal(current.showPointer,true)
+    assert.equal(current.videoIntegration,true)
     assert.equal(current.allowExport,false)
     assert.deepEqual(current.allowedOrigins,[])
     assert.deepEqual(current.grants,[])

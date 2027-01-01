@@ -1,9 +1,9 @@
 import {createWriteStream} from 'node:fs'
 import {lstat,open,realpath} from 'node:fs/promises'
-import {isAbsolute,join,relative,resolve} from 'node:path'
+import {join,relative} from 'node:path'
 import {pipeline} from 'node:stream/promises'
 import {BrowserError} from '../shared/types.js'
-import {researchDirectory} from './archive.js'
+import {mediaDirectory} from './media-path.js'
 import {movie} from './video-download.js'
 import {checkSpace} from './video-process.js'
 
@@ -15,11 +15,15 @@ export function videoFileName(name:string) {
     /\.(?:mov|m4v|mp4|mkv|webm)$/i.test(name)
 }
 
-export async function importVideo(name:string,cwd:string,signal:AbortSignal,onBytes:(n:number)=>void) {
+export function videoInbox(selected?:string){
+  const raw=selected || process.env.DREAMBROWSER_VIDEO_INBOX
+  if(!raw)throw new BrowserError('VIDEO_INBOX_REQUIRED','请在 DreamBrowser 的「设置 → 常规」中指定本地视频收件箱。')
+  return mediaDirectory(raw)
+}
+
+export async function importVideo(name:string,cwd:string,signal:AbortSignal,onBytes:(n:number)=>void,selected?:string) {
   if(!videoFileName(name))throw invalid()
-  const raw=process.env.DREAMBROWSER_VIDEO_INBOX || researchDirectory('VideoInbox')
-  if(!isAbsolute(raw)||/^[/\\]{2}/.test(raw) || (process.platform==='win32' && !/^[a-z]:[\\/]/i.test(raw)))throw invalid()
-  const inbox=resolve(raw)
+  const inbox=videoInbox(selected)
   const path=join(inbox,name)
   let source
   try{

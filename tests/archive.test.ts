@@ -159,6 +159,24 @@ test('rejects invalid Windows names, traversal, alternate streams and directory 
   }
 })
 
+test('no implicit export location, explicit profile selection and destination changes fail closed',async()=>{
+  delete process.env.DREAMBROWSER_RESEARCH_DIR
+  const calls:string[]=[]
+  await assert.rejects(saveArticle(async name=>{calls.push(name);return {allowed:true}}),
+    {code:'EXPORT_DIRECTORY_REQUIRED'})
+  assert.deepEqual(calls,['browser_export_check'])
+  await assert.rejects(saveImage(png),{code:'EXPORT_DIRECTORY_REQUIRED'})
+  assert.deepEqual(await readdir(root),[])
+  const exportDir=join(root,'本资料导出')
+  const saved=await saveArticle(async name=>name==='browser_export_check'?{allowed:true,exportDir}:article('selected'))
+  assert.equal(dirname(saved.directory),exportDir)
+  let checks=0
+  await assert.rejects(saveArticle(async name=>name==='browser_export_check'?
+    {allowed:true,exportDir:++checks===3?join(root,'new'):exportDir}:article('changing')),{code:'EXPORT_CHANGED'})
+  assert.equal((await readdir(exportDir)).length,1)
+  assert.deepEqual(await readdir(root),['本资料导出'])
+})
+
 test('permission preflight, revocation and cancellation prevent partial archives', async () => {
   await assert.rejects(saveArticle(async () => ({})), { code: 'EXPORT_DENIED' })
   await assert.rejects(saveArticle(async name => {

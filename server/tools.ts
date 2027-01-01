@@ -95,7 +95,7 @@ const videoId = z.uuid().describe('同一 MCP 连接、同一 Chrome 个人资�
 const waitMs = z.int().min(0).max(20000).optional().describe('等待毫秒数，默认 12000。0 立即返回任务状态。');
 define('browser_video_analyze', '仅处理用户指定且授权的单个视频。url、tab、fileName 三选一。返回分镜、切镜候选，可选音量统计和本地语音转录。未完成时用 browser_video_result 续查。', {
   ...profile, tab:tab.optional(), url:url.optional().describe('B站、YouTube、Vimeo、Dailymotion、X、Instagram、抖音、TikTok、Twitch Clips 单视频 HTTPS 链接。'),
-  fileName:z.string().refine(videoFileName).optional().describe('仅限用户放入 VideoInbox 的视频文件名，禁止路径。'),
+  fileName:z.string().refine(videoFileName).optional().describe('仅限用户明确选择的视频收件箱中的文件名，禁止路径。'),
   speechOnly:z.boolean().optional().describe('网络默认只下载画面。仅当用户明确确认视频仅含获准下载的语音、不含音乐时才可设 true 以保留语音。'),
   transcribe:z.boolean().optional().describe('遵从当前资料的「启用转录」设置，默认关闭。开启后自动转录本地带声视频和满足 speechOnly 的语音录像。设 false 可单次跳过。'),
   language:z.string().regex(/^(auto|[a-z]{2,3})$/).optional().describe('转录语言，默认 auto。中文 zh、日语 ja、英语 en。'),

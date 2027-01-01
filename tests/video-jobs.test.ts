@@ -41,7 +41,7 @@ async function mount(t:TestContext,overrides:Partial<VideoEngine>={}){
     if(dirname(root)===base)await rm(root,{recursive:true,force:true,maxRetries:5})
   })
   const control={connected:true,paused:false,strict:false,allowAllSites:true,allowExport:false,speechEnabled:false,
-    mediaConfig:{cacheDir:'',modelDir:'',enabled:false}}
+    mediaConfig:{cacheDir:'',modelDir:'',enabled:false,exportDir:'',inboxDir:''}}
   const info={downloads:0,source:url,revoked:false}
   const server=createServer({
     profiles:async()=>[{profileId,label:'A'},{profileId:other,label:'B'}],
@@ -106,6 +106,30 @@ test('inbox copies only the requested regular video and never contacts a site',a
   await run('video_transcript',{videoId:data.videoId},'NO_TRANSCRIPT')
   await run('video_release',{videoId:data.videoId})
   assert.deepEqual(await readdir(temp),[])
+  assert.deepEqual(await readFile(join(inbox,fileName)),bytes)
+})
+
+test('video inbox and export root are independently chosen and never guessed',async t=>{
+  const {run,control,inbox,temp}=await mount(t)
+  delete process.env.DREAMBROWSER_VIDEO_INBOX
+  delete process.env.DREAMBROWSER_RESEARCH_DIR
+  const fileName='choose-me.mp4'
+  await mkdir(inbox)
+  await writeFile(join(inbox,fileName),bytes)
+  control.mediaConfig.exportDir=dirname(inbox)
+  await run('video_analyze',{fileName},'VIDEO_INBOX_REQUIRED')
+  assert.deepEqual(await readdir(temp),[])
+  control.mediaConfig.exportDir=''
+  control.mediaConfig.inboxDir=inbox
+  const {data:{videoId}}=await run('video_analyze',{fileName})
+  control.allowExport=true
+  await run('save_video',{videoId},'EXPORT_DIRECTORY_REQUIRED')
+  control.mediaConfig.exportDir=join(dirname(inbox),'导出')
+  const saved=await run('save_video',{videoId})
+  assert.equal(dirname(saved.data.directory),control.mediaConfig.exportDir)
+  control.mediaConfig.inboxDir=dirname(inbox)
+  await run('video_frames',{videoId,times:[0]},'VIDEO_INPUT_DENIED')
+  await run('video_release',{videoId})
   assert.deepEqual(await readFile(join(inbox,fileName)),bytes)
 })
 

@@ -16,8 +16,9 @@ export function isValidFolder(name: string): boolean {
     !/^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i.test(name)
 }
 
-export function researchDirectory(folder?: string): string {
-  const root = process.env.DREAMBROWSER_RESEARCH_DIR ?? 'J:\\Research'
+export function researchDirectory(folder?: string, selected?: string): string {
+  const root = selected || process.env.DREAMBROWSER_RESEARCH_DIR
+  if (!root) throw new BrowserError('EXPORT_DIRECTORY_REQUIRED', '尚未选择导出目录。请在 DreamBrowser 的「设置 → 常规」中保存目录，再开启导出。')
   if (!isAbsolute(root) || root.startsWith('//') || root.startsWith('\\\\') ||
       (process.platform === 'win32' && !/^[A-Za-z]:[\\/]/.test(root)) ||
       root.slice(parse(root).root.length).split(/[\\/]/).some(part =>
@@ -57,8 +58,8 @@ type ReadTool = (tool: string, args?: Args) => Promise<Result>
 // Names in the payload are generated locally. Open exclusively and publish the
 // manifest last. Rollback only touches entries we created in the same directory.
 export async function writeArchive(folder: string | undefined, kind: 'article'|'image'|'video', files: ArchiveFiles,
-                                   signal: AbortSignal, check: () => Promise<void>) {
-  const parent = researchDirectory(folder)
+                                   signal: AbortSignal, check: () => Promise<void>, selected?: string) {
+  const parent = researchDirectory(folder,selected)
   const directory = join(parent, new Date().toISOString().slice(0, 10) + '-' + kind + '-' + randomUUID())
   const written: string[] = []
   const dirs = new Map<string, { ino: bigint, dev: bigint }>()
@@ -226,16 +227,20 @@ export async function archive(tool: string, args: Args, dispatch: Dispatch, sign
       (args.includeImages !== undefined && typeof args.includeImages !== 'boolean')) {
     throw new BrowserError('INVALID_ARGUMENT', '归档参数无效。')
   }
-  researchDirectory(args.folder) // Reject invalid destinations before reading the page.
+  if(args.folder!==undefined && !isValidFolder(args.folder))throw unsafePath()
   const read: ReadTool = async (name, params) => {
     signal.throwIfAborted()
     const result = await dispatch(name, { tab: args.tab, ...params }, signal)
     signal.throwIfAborted()
     return result
   }
+  let root:string|undefined
   const check = async () => {
     const result = await read('browser_export_check')
     if (result?.allowed !== true) throw new BrowserError('EXPORT_DENIED', '请先在扩展中允许导出。')
+    const current=researchDirectory(undefined,result.exportDir)
+    if(root!==undefined && current!==root)throw new BrowserError('EXPORT_CHANGED','导出目录已经更改，已停止保存。')
+    root=current
   }
   await check()
   const files: Payload = new Map()
@@ -297,7 +302,7 @@ export async function archive(tool: string, args: Args, dispatch: Dispatch, sign
     images: [...images.values()], code, warnings: [...warnings] }
   files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'))
   await check()
-  const directory = await writeArchive(args.folder, kind, files, signal, check)
+  const directory = await writeArchive(args.folder, kind, files, signal, check, root)
   return { directory, manifestPath: join(directory, 'manifest.json'), imageCount, missingImages,
     codeCount: code.length, warnings: manifest.warnings,
     ...(single ? { imagePath: join(directory, images.get(args.ref)!.path!) } : { articlePath: join(directory, 'article.md') }) }

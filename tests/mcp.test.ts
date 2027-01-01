@@ -122,6 +122,8 @@ test('rejects malformed arguments and private operations before discovery or dis
     ['browser_video_frames',{videoId:tab,times:[-1]}],['browser_video_frames',{videoId:tab,times:[1,2,3,4,5,6,7]}],
     ['browser_video_release',{videoId:'../file'}],['browser_save_video',{videoId:tab,folder:'..'}],
     ['browser_status', { mediaConfig:true }], ['browser_status', { speechEnabled:true }],
+    ['browser_save_article',{tab,exportDir:'external'}],['browser_save_video',{videoId:tab,exportDir:'external'}],
+    ['browser_video_analyze',{fileName:'test.mp4',inboxDir:'external'}],
     ['browser_video_analyze',{fileName:'a.mp4',modelDir:'D:\\Speech'}],
     ['browser_video_analyze',{fileName:'a.mp4',cacheDir:'D:\\Cache'}],
     ['browser_status', { tab }], ['browser_profiles', { profileId: first.profileId }],

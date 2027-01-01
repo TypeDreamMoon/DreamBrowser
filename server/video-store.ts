@@ -36,7 +36,8 @@ export async function workspace(cacheDir='') {
 }
 
 export async function saveVideo(cwd:string,meta:VideoMeta,overview:Overview,source:string,
-                                folder:string|undefined,signal:AbortSignal,check:()=>Promise<void>,audio?:AudioAnalysis):Promise<Result> {
+                                folder:string|undefined,signal:AbortSignal,check:()=>Promise<void>,audio?:AudioAnalysis,
+                                exportDir?:string):Promise<Result> {
   await check()
   signal.throwIfAborted()
   const path=join(cwd,movie)
@@ -74,8 +75,8 @@ export async function saveVideo(cwd:string,meta:VideoMeta,overview:Overview,sour
   ])
   if(transcript)files.set('transcript.srt',transcript)
   files.set('manifest.json',manifest())
-  const destination=researchDirectory(folder)
-  const directory=await writeArchive(folder,'video',files,signal,check)
+  const destination=researchDirectory(folder,exportDir)
+  const directory=await writeArchive(folder,'video',files,signal,check,exportDir)
   return {directory,videoPath:join(directory,name),storyboardPath:join(directory,'storyboard.jpg'),
     manifestPath:join(directory,'manifest.json'),bytes:meta.bytes,audio:meta.audio,
     ...(transcript?{transcriptPath:join(directory,'transcript.srt')}:{})}

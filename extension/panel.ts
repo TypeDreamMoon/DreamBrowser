@@ -1,10 +1,12 @@
 import type { Grant, State } from '../shared/types.js'
+import { mediaPanel } from './panel-media.js'
 
 type Tab = Pick<chrome.tabs.Tab, 'id' | 'url' | 'title' | 'status' | 'pendingUrl' | 'incognito'>
 type Reply = { ok: true, result: State } | { ok: false, error: { code: string, message: string } }
 export interface PanelApi {
   active(): Promise<Tab | undefined>
   request(pattern: string): Promise<boolean>
+  choose?(action:'pickCache'|'pickModel'): Promise<string|null>
   send(message: {type: 'ui', action: string, [key: string]: unknown}): Promise<Reply>
 }
 
@@ -72,6 +74,13 @@ export function startPanel(doc: Document, api: PanelApi) {
   let editing = false
   let view = 'pages'
   let previousView = view
+  const media=mediaPanel(doc,(action,params,ok,fail)=>{
+    void run(async()=>{
+      const updated=await send(action,params)
+      ok()
+      return updated
+    },'',fail)
+  },api.choose)
 
   function show(next: string) {
     if (view !== 'settings') previousView = view
@@ -81,6 +90,7 @@ export function startPanel(doc: Document, api: PanelApi) {
       button(key).setAttribute('aria-pressed', String(view === key))
     }
     confirmControl(false)
+    if (view === 'settings') media.refresh()
     if (view === 'pages' || view === 'sites') void refresh()
   }
   for (const key of ['pages', 'tasks', 'sites']) button(key).onclick = () => show(key)
@@ -219,6 +229,7 @@ export function startPanel(doc: Document, api: PanelApi) {
     }
     if (!editing) label.value = s?.label || ''
     el('profileId').textContent = s?.profileId || ''
+    media.update(s?.media,busy)
     if (s) renderLists(s)
     for (const control of doc.querySelectorAll<HTMLButtonElement>('li button')) control.disabled = busy || !s
     renderCurrent()
@@ -250,7 +261,7 @@ export function startPanel(doc: Document, api: PanelApi) {
     }
   }
 
-  async function run(action: () => Promise<State>, success = '') {
+  async function run(action: () => Promise<State>, success = '', report?:(message:string)=>void) {
     if (busy) return
     ++revision
     busy = true
@@ -260,7 +271,9 @@ export function startPanel(doc: Document, api: PanelApi) {
       state = await action()
       notify(success)
     } catch (error) {
-      notify(error instanceof PanelError ? error.message : '操作未完成，请检查扩展连接和网站权限后重试。', true)
+      const message=error instanceof PanelError ? error.message : '操作未完成，请检查扩展连接和网站权限后重试。'
+      if(report)report(message)
+      else notify(message,true)
       await refreshAfterError()
     } finally {
       busy = false
@@ -345,6 +358,12 @@ if (typeof document !== 'undefined' && typeof chrome !== 'undefined' && chrome.r
   startPanel(document, {
     active: async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0],
     request: pattern => chrome.permissions.contains({ origins: [pattern] }),
+    choose: async action => {
+      const response = await chrome.runtime.sendNativeMessage('com.dreambrowser.host',
+        {kind:'media',version:1,action,cacheDir:'',modelDir:''})
+      if(!response?.ok)throw new Error()
+      return response.path
+    },
     send: message => chrome.runtime.sendMessage(message),
   })
 }

@@ -98,6 +98,11 @@
       </div>
     </section>
     <section id="settingsView" aria-label="设置" hidden>
+      <div class="settings-tabs" role="group" aria-label="设置分类">
+        <button type="button" id="generalSettings" aria-pressed="true" aria-controls="generalView">常规</button>
+        <button type="button" id="mediaSettings" aria-pressed="false" aria-controls="mediaView">视频与语音</button>
+      </div>
+      <section id="generalView" aria-label="常规">
       <h2>权限设置</h2>
       <div class="card">
         <label class="toggle"><span>显示 AI 指针</span><input type="checkbox" role="switch" id="showPointer" aria-describedby="pointerInfo" disabled></label>
@@ -121,6 +126,56 @@
         <p>多个个人资料同时在线时，可用下方 ID 指定。</p>
         <code id="profileId" dir="ltr"></code>
       </form>
+      </section>
+      <section id="mediaView" aria-label="视频与语音" hidden>
+        <h2>存储位置</h2>
+        <form class="card" id="mediaForm">
+          <label for="cacheDir">视频缓存目录</label>
+          <div class="path-field">
+            <input id="cacheDir" type="text" dir="ltr" maxlength="1024" autocomplete="off" spellcheck="false"
+              placeholder="系统临时目录" aria-describedby="cacheHint">
+            <button type="button" id="chooseCache" aria-label="选择视频缓存目录">选择</button>
+          </div>
+          <p id="cacheHint">存放下载的视频和处理中的临时文件。任务完成后闲置 15 分钟自动清理。</p>
+          <label for="modelDir">模型安装位置</label>
+          <div class="path-field">
+            <input id="modelDir" type="text" dir="ltr" maxlength="1024" autocomplete="off" spellcheck="false"
+              placeholder="默认使用程序目录下的 speech" aria-describedby="modelHint">
+            <button type="button" id="chooseModel" aria-label="选择模型安装位置">选择</button>
+          </div>
+          <p id="modelHint">自选目录下会新建 <bdi>DreamBrowser-Whisper</bdi>。更换位置会停用转录，保留原文件。</p>
+          <div class="buttons">
+            <button type="button" id="resetMedia" class="quiet" disabled>恢复默认</button>
+            <button type="submit" id="saveMedia" disabled>保存位置</button>
+          </div>
+          <p id="pathStatus" role="status"></p>
+        </form>
+        <h2>离线语音转录</h2>
+        <div class="card speech">
+          <div class="line">
+            <strong>Whisper Small</strong>
+            <span id="speechStatus" class="badge" role="status">检查中</span>
+          </div>
+          <p>约 200 MB · 多语言 · 本机识别</p>
+          <p>启用后，为带声素材生成带时间码的字幕。仅分析画面和音量无需下载。</p>
+          <div id="speechProgress" hidden>
+            <progress id="modelProgress" aria-label="模型下载进度"></progress>
+            <p id="downloadSize"></p>
+          </div>
+          <p id="speechMessage" role="status"></p>
+          <div class="buttons">
+            <button type="button" id="installSpeech" class="primary" disabled>一键下载</button>
+            <button type="button" id="cancelSpeech" hidden>取消下载</button>
+            <button type="button" id="inspectSpeech" hidden>重新检查</button>
+            <button type="button" id="enableSpeech" aria-pressed="false" disabled>启用转录</button>
+          </div>
+          <details id="modelLocation" hidden>
+            <summary>模型实际目录</summary>
+            <code id="modelTarget" dir="ltr"></code>
+          </details>
+        </div>
+        <p class="foot">目录和开关按 Chrome 个人资料保存。多个资料可以共用同一份模型。</p>
+      </section>
     </section>
   </main>
 </body>

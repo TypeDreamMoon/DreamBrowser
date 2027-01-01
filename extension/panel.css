@@ -119,6 +119,26 @@ form .line { margin: 12px 0 6px; justify-content: space-between }
 input:not([type=checkbox]), #allow { width: 100% }
 #allow { margin-top: 14px }
 #limitedSites { margin-top: 12px }
+.settings-tabs { display: flex; gap: 3px; padding: 3px; background: var(--border); border-radius: 11px }
+.settings-tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 6px }
+.settings-tabs button[aria-pressed=true] { color: var(--accent); background: var(--paper); box-shadow: var(--shadow) }
+#mediaForm label { display: block }
+#mediaForm p + label { margin-top: 16px }
+.path-field { display: flex; gap: 7px; margin-top: 7px }
+.path-field input { flex: 1; font-size: 12px; min-width: 0; padding-inline: 9px }
+.path-field button { font-size: 12px; padding: 7px 10px }
+#mediaView .buttons { margin-bottom: 0 }
+#pathStatus, #speechMessage { color: var(--accent) }
+#pathStatus:empty, #speechMessage:empty { display: none }
+#pathStatus.failed, #speechMessage.failed { color: var(--danger) }
+#speechStatus[data-state=off] { background: var(--bg); color: var(--muted) }
+#speechStatus[data-state=error] { background: var(--warnBg); color: var(--warn) }
+#speechProgress { margin-top: 13px }
+#modelProgress { width: 100%; display: block; height: 7px; accent-color: var(--accent) }
+#downloadSize { font-variant-numeric: tabular-nums }
+#modelLocation { border-top: 1px solid var(--border); margin-top: 13px; padding-top: 10px; font-size: 12px; color: var(--muted) }
+#modelLocation summary { cursor: pointer }
+#modelLocation code { white-space: pre-wrap; overflow-wrap: anywhere }
 #scope { min-height: 1.6em }
 code { display: block; font-size: 12px; margin-top: 6px; user-select: all }
 .toggle { cursor: pointer; justify-content: space-between }

@@ -27,6 +27,7 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
   const api: PanelApi = {
     async active() { return { ...active } },
     async request(pattern) { patterns.push(pattern); return true },
+    async choose(action){return action==='pickCache'?'D:\\工作资料\\缓存':'E:\\Models'},
     async send(message) {
       const { type, action, ...args } = message
       assert.equal(type, 'ui')
@@ -34,6 +35,14 @@ async function mount(t: TestContext, initial: Partial<State> = {}) {
       switch (action) {
         case 'state': break
         case 'settings': Object.assign(state, args); break
+        case 'mediaInspect': break
+        case 'mediaSave':
+          if(args.cacheDir==='bad')return {ok:false,error:{code:'BAD',message:'请选择本地磁盘。'}}
+          Object.assign(state.media!,args)
+          break
+        case 'mediaInstall': Object.assign(state.media!,{phase:'downloading',bytes:450,total:900});break
+        case 'mediaCancel': Object.assign(state.media!,{phase:'missing'});break
+        case 'mediaToggle': Object.assign(state.media!,{enabled:args.enabled});break
         case 'grant': state.grants = [{ ...page, tabId: Number(args.tabId), mode: args.mode as Grant['mode'] }]; break
         case 'revoke': state.grants = []; break
         case 'allowOrigin': state.allowedOrigins.push(String(args.origin)); break
@@ -202,6 +211,60 @@ test('site permissions checked in limited mode, denied requests never reach the 
   get('origins').querySelector('button')!.click()
   await settle()
   assert.deepEqual(messages.at(-1), { type: 'ui', action: 'removeOrigin', origin: 'http://localhost:8123' })
+})
+
+test('media fields survive polling, selection, validation failure and explicit reset',async t=>{
+  const {get,click,state,fill,messages,panel}=await mount(t,{media:{cacheDir:'',modelDir:'',phase:'missing',enabled:false}})
+  await click('settings')
+  assert.equal(get('mediaView').hidden,true)
+  await click('mediaSettings')
+  assert.equal(get('mediaView').hidden,false)
+  assert.deepEqual(messages.map(m=>m.action),['mediaInspect'])
+  assert.equal(get('enableSpeech').disabled,true)
+  await click('chooseCache')
+  await click('chooseModel')
+  await panel.refresh()
+  assert.equal(get('cacheDir').value,'D:\\工作资料\\缓存')
+  assert.equal(get('modelDir').value,'E:\\Models')
+  assert.equal(get('installSpeech').disabled,true)
+  await click('saveMedia')
+  assert.deepEqual(messages.at(-1),{type:'ui',action:'mediaSave',cacheDir:'D:\\工作资料\\缓存',modelDir:'E:\\Models'})
+  fill('cacheDir','bad')
+  await click('saveMedia')
+  assert.equal(get('pathStatus').textContent,'请选择本地磁盘。')
+  assert.equal(get('cacheDir').value,'bad')
+  assert.equal(state.media?.cacheDir,'D:\\工作资料\\缓存')
+  await click('resetMedia')
+  assert.equal(get('modelDir').value,'')
+  await click('saveMedia')
+  assert.equal(state.media?.cacheDir,'')
+  assert.equal(state.media?.modelDir,'')
+  assert.equal(get('saveMedia').disabled,true)
+})
+
+test('speech download, progress, cancellation and activation use distinct panel controls',async t=>{
+  const {get,click,messages,state,panel}=await mount(t,{media:{cacheDir:'',modelDir:'',phase:'missing',enabled:false}})
+  await click('settings')
+  await click('mediaSettings')
+  assert.equal(get('installSpeech').textContent,'一键下载')
+  await click('installSpeech')
+  assert.equal(get('cancelSpeech').hidden,false)
+  assert.match(get('downloadSize').textContent!,/50%/)
+  assert.equal(get('cacheDir').disabled,true)
+  await click('cancelSpeech')
+  assert.equal(get('installSpeech').hidden,false)
+  await click('installSpeech')
+  state.media!.phase='installed'
+  await panel.refresh()
+  assert.equal(get('speechStatus').textContent,'已下载')
+  assert.equal(get('enableSpeech').textContent,'启用转录')
+  assert.equal(state.media?.enabled,false)
+  await click('enableSpeech')
+  assert.equal(get('speechStatus').textContent,'已启用')
+  assert.equal(get('enableSpeech').textContent,'停用转录')
+  await click('enableSpeech')
+  assert.equal(state.media?.enabled,false)
+  assert.deepEqual(messages.map(m=>m.action),['mediaInspect','mediaInstall','mediaCancel','mediaInstall','mediaToggle','mediaToggle'])
 })
 
 test('video progress is visible and can be cancelled without knowing the source URL', async t=>{

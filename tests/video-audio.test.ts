@@ -1,10 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdir,mkdtemp,readdir,rm} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises'
 import {resolve,dirname,join} from 'node:path'
 import {analyzeAudio,srt,speechTools} from '../server/video-audio.js'
 import {mediaBinaries} from '../server/video-process.js'
+import {withSpeechModel} from '../server/media-path.js'
 import {combineSpeech,inspectVideo,movie} from '../server/video-download.js'
 
 test('subtitles preserve long timestamps and escape markup',()=>{
@@ -18,6 +19,28 @@ test('missing or non-local speech tools return an actionable error',async t=>{
   process.env[key]='not/absolute/whisper-cli.exe'
   await assert.rejects(speechTools(),{code:'WHISPER_MISSING'})
 })
+
+test('Windows Unicode model paths use an ASCII argument and clean up on failure without touching the original',
+  {skip:process.platform!=='win32'},async t=>{
+    const root=resolve('.tmp/video-audio')
+    await mkdir(root,{recursive:true})
+    const dir=await mkdtemp(join(root,'unicode-'))
+    const cache=join(dir,'缓存'),folder=join(dir,'模型 A')
+    await mkdir(cache)
+    await mkdir(folder)
+    t.after(async()=>{if(dirname(dir)===root)await rm(dir,{recursive:true,force:true,maxRetries:5})})
+    const model=join(folder,'ggml-small-q5_1.bin')
+    await writeFile(model,'test model')
+    for(const managed of [true,false]){
+      await assert.rejects(withSpeechModel({cli:'unused',model,managed},cache,new AbortController().signal,async path=>{
+        assert.match(path,/^[a-z0-9./_-]+$/i)
+        assert.equal(await readFile(join(cache,path),'utf8'),'test model')
+        throw Error('cancel recognition')
+      }),/cancel recognition/)
+      assert.deepEqual(await readdir(cache),[])
+      assert.equal(await readFile(model,'utf8'),'test model')
+    }
+  })
 
 const tools=await mediaBinaries(true).catch(()=>undefined)
 test('remux, inspect and measure audio across a two-minute chunk boundary',

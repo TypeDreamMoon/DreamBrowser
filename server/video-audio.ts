@@ -1,7 +1,7 @@
 import {readFile,stat,unlink,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {BrowserError} from '../shared/types.js'
-import {speechTools} from './media-path.js'
+import {speechTools,withSpeechModel} from './media-path.js'
 export {speechTools} from './media-path.js'
 import {mediaRun} from './video-process.js'
 import {localInput,movie} from './video-download.js'
@@ -69,8 +69,15 @@ function db(power:number) {
 export async function analyzeAudio(ffmpeg:string,cwd:string,duration:number,signal:AbortSignal,
                                    transcribe:boolean,language:string,onProgress:(done:number,total:number)=>void,
                                    modelDir='') {
-  const tools=transcribe?await speechTools(modelDir,signal):undefined
-  const out:AudioAnalysis={duration:0,peakDbFS:null,rmsDbFS:null,quietSeconds:0,loudest:[],segments:[],languages:[],transcribed:transcribe}
+  if(!transcribe)return measure(ffmpeg,cwd,duration,signal,language,onProgress)
+  const tools=await speechTools(modelDir,signal)
+  return withSpeechModel(tools,cwd,signal,model=>
+    measure(ffmpeg,cwd,duration,signal,language,onProgress,{...tools,model}))
+}
+
+async function measure(ffmpeg:string,cwd:string,duration:number,signal:AbortSignal,language:string,
+                       onProgress:(done:number,total:number)=>void,tools?:Awaited<ReturnType<typeof speechTools>>) {
+  const out:AudioAnalysis={duration:0,peakDbFS:null,rmsDbFS:null,quietSeconds:0,loudest:[],segments:[],languages:[],transcribed:!!tools}
   const total=Math.ceil(duration/chunkSeconds)
   onProgress(0,total)
   let peak=0,power=0,count=0,quiet=0

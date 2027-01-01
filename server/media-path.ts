@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto'
-import {createReadStream} from 'node:fs'
-import {lstat,readdir,realpath,stat} from 'node:fs/promises'
-import {dirname,isAbsolute,join,parse,relative,resolve} from 'node:path'
+import {constants,createReadStream} from 'node:fs'
+import {copyFile,lstat,readdir,realpath,stat,symlink,unlink} from 'node:fs/promises'
+import {basename,dirname,isAbsolute,join,parse,relative,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {BrowserError} from '../shared/types.js'
 import bundle from '../shared/speech-package.json' with {type:'json'}
+import {checkSpace} from './video-process.js'
 
 // These values come from the selected profile, never from a tool argument.
 // Validate again on this side of the native boundary, including after a restart.
@@ -45,13 +46,46 @@ export async function speechTools(modelDir='',signal?:AbortSignal){
       for(const path of Object.values(override)){
         if(!isAbsolute(path) || /^[/\\]{2}/.test(path) || !(await stat(path)).isFile())throw Error()
       }
-      return override
+      return {...override,managed:false}
     }
     // The entire managed directory is pinned, including DLLs loaded by the CLI.
     await verify(folder,signal)
-    return {cli,model}
+    return {cli,model,managed:true}
   }catch{
     signal?.throwIfAborted()
     throw new BrowserError('WHISPER_MISSING','未找到已校验的语音组件。请在 DreamBrowser 的「设置 → 视频与语音」中检查模型位置或一键下载。')
   }
+}
+
+// The Windows CLI accepts a Unicode working directory, but not a Unicode
+// model argument. Expose only a verified bundle through a private junction
+// for this job. Unlink the junction itself, never traverse it for cleanup.
+export async function withSpeechModel<T>(tools:Awaited<ReturnType<typeof speechTools>>,cwd:string,
+                                          signal:AbortSignal,run:(file:string)=>Promise<T>):Promise<T>{
+  if(process.platform!=='win32' || /^[\x20-\x7e]+$/.test(tools.model))return run(tools.model)
+  signal.throwIfAborted()
+  if(tools.managed){
+    const alias=join(cwd,'speech-model')
+    let linked=false
+    try {
+      await symlink(dirname(tools.model),alias,'junction')
+      linked=true
+    }catch(e){
+      if((e as NodeJS.ErrnoException).code==='EEXIST')throw new BrowserError('VIDEO_TEMP_FAILED','语音缓存已被占用。')
+    }
+    if(linked){
+      try{
+        if(!(await lstat(alias)).isSymbolicLink() || relative(dirname(tools.model),await realpath(alias))!=='')
+          throw new BrowserError('VIDEO_TEMP_FAILED','无法确认语音模型目录。')
+        return await run('speech-model/'+basename(tools.model))
+      }finally{await unlink(alias)}
+    }
+  }
+  // Removable volumes may not support junctions. Keep at most one temporary
+  // copy across all chunks, and never link to an arbitrary external directory.
+  const copy=join(cwd,'voice-model.bin')
+  await checkSpace(cwd,(await stat(tools.model)).size)
+  await copyFile(tools.model,copy,constants.COPYFILE_EXCL)
+  try{signal.throwIfAborted();return await run('voice-model.bin')}
+  finally{await unlink(copy)}
 }

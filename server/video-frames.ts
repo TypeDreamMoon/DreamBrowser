@@ -49,9 +49,17 @@ async function seek(ctx:FrameContext,seconds:number,filter:string[],limit:number
 }
 
 export async function detailFrame(ctx:FrameContext,seconds:number) {
-  const filter="scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:flags=lanczos,setsar=1"
-  const {bytes,...time}=await seek(ctx,seconds,['-vf',filter+',showinfo','-fps_mode','passthrough',...jpegArgs()],sizeLimit)
-  return {jpeg:checkedJpeg(bytes),...time}
+  // Only constrain the JPEG returned over MCP, never the downloaded stream.
+  for(const side of [0,2560,1600]){
+    const resize=side?"scale='min("+side+",iw)':'min("+side+",ih)':force_original_aspect_ratio=decrease:flags=lanczos,":''
+    try {
+      const {bytes,...time}=await seek(ctx,seconds,['-vf',resize+'setsar=1,showinfo','-fps_mode','passthrough',...jpegArgs()],sizeLimit)
+      return {jpeg:checkedJpeg(bytes),...time,previewMaxSide:side||null}
+    } catch(e) {
+      if(!(e instanceof BrowserError) || e.code!=='VIDEO_TOO_LARGE' || side===1600)throw e
+    }
+  }
+  throw failed()
 }
 
 async function detectCuts({ffmpeg,cwd,signal}:FrameContext) {
@@ -99,7 +107,9 @@ const glyphs: Record<string,number[]> = {
 }
 export function timeLabel(seconds:number) {
   const ms=Math.round(seconds*1000)
-  return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')
+  const hours=Math.floor(ms/3600000)
+  return (hours?String(hours).padStart(2,'0')+':':'')+
+    String(Math.floor(ms/60000)%60).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')
     +'.'+String(ms%1000).padStart(3,'0')
 }
 
@@ -148,7 +158,8 @@ export async function storyboard(ctx:FrameContext,samples:number,onFrame:(count:
     const x=margin+(i%columns)*(w+margin), y=margin+Math.floor(i/columns)*(h+caption+margin)
     for(let row=0;row<h;row++)frame.copy(raw,((y+row)*width+x)*3,row*w*3,(row+1)*w*3)
     stamp(raw,width,x+8,y+h+9,String(i+1).padStart(2,'0'),0x62e4bb)
-    stamp(raw,width,x+w-132,y+h+9,timeLabel(timestamps[i]),0xeaf3fa)
+    const label=timeLabel(timestamps[i])
+    stamp(raw,width,x+w-6-label.length*14,y+h+9,label,0xeaf3fa)
     onFrame(i+1,timestamps.length)
   }
   const jpeg=checkedJpeg(await mediaRun(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pix_fmt','rgb24',

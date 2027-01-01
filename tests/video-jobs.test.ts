@@ -59,7 +59,7 @@ async function mount(t:TestContext,overrides:Partial<VideoEngine>={}){
       progress(4,4)
       return {timestamps:[0,2,4,7],columns:2,rows:2,cuts:[2,4],warnings:[],jpeg}
     },
-    frame:async(_ctx,seconds)=>({jpeg,seconds,requested:seconds,measured:true}),
+    frame:async(_ctx,seconds)=>({jpeg,seconds,requested:seconds,measured:true,previewMaxSide:null}),
     ...overrides
   })
   const client=new Client({name:'test',version:'1'})

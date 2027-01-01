@@ -16,6 +16,7 @@ test('sampling spans beginning to end and preserves the strongest separated cuts
   assert.ok(times.every((v,i)=>v<6 && (!i || v>times[i-1])))
   assert.deepEqual(timeline({...meta,duration:0.02},12,[]),[0])
   assert.equal(timeLabel(1799.999),'29:59.999')
+  assert.equal(timeLabel(7265.345),'02:01:05.345')
   assert.equal(timeLabel(.75),'00:00.750')
 })
 

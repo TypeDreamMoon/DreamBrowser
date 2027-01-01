@@ -1,9 +1,10 @@
 // Opt-in local integration. Requires a registered host and real media tools.
 // Use a generated silent DASH fixture. No external video URL is contacted.
 import {execFileSync} from 'node:child_process'
+import {createReadStream} from 'node:fs'
 import {createServer as http} from 'node:http'
 import {once} from 'node:events'
-import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile,stat} from 'node:fs/promises'
 import {resolve,join,dirname} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -13,7 +14,7 @@ import {CallToolResultSchema} from '@modelcontextprotocol/sdk/types.js'
 import {createServer} from '../server/tools.js'
 import {profiles,call} from '../server/client.js'
 import {archive} from '../server/archive.js'
-import {downloadArgs,inspectVideo,maxBytes,movie} from '../server/video-download.js'
+import {downloadArgs,inspectVideo,movie} from '../server/video-download.js'
 import {mediaBinaries,mediaRun} from '../server/video-process.js'
 import {detailFrame,storyboard} from '../server/video-frames.js'
 import {launchExtension} from './fixtures/driver.js'
@@ -31,7 +32,7 @@ process.env.DREAMBROWSER_VIDEO_TEMP=temp
 const url='https://youtu.be/Abc_de-1234'
 const client=new Client({name:'video-integration',version:'1'})
 let chromeSession:Awaited<ReturnType<typeof launchExtension>>|undefined
-let downloads=0,block=false
+let downloads=0,block=false,largeSize=0
 const service=http()
 try {
   await mkdir(temp)
@@ -46,7 +47,13 @@ try {
   service.on('request',(req,res)=>{
     assert.equal(req.headers.cookie,undefined)
     assert.equal(req.headers.authorization,undefined)
-    if(req.url==='/sample.mpd'){
+    if(req.url==='/long.mpd' && largeSize){
+      res.writeHead(200,{'Content-Type':'application/dash+xml'}).end(mpd.replace('PT6S','PT1920S')
+        .replace('640','3840').replace('360','2160').replace('24/1','1/4').replace('visual.mp4','long.mp4'))
+    }else if(req.url==='/long.mp4' && largeSize){
+      res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':largeSize})
+      createReadStream(join(run,'long.mp4')).pipe(res)
+    }else if(req.url==='/sample.mpd'){
       if(!block)res.writeHead(200,{'Content-Type':'application/dash+xml'}).end(mpd)
     }else if(req.url==='/visual.mp4'){
       downloads++
@@ -75,8 +82,8 @@ try {
       // Only this test substitutes a local DASH extractor and its known audio-free media.
       args[args.indexOf('--use-extractors')+1]='generic'
       args[args.indexOf('--format')+1]=args[args.indexOf('--format')+1].replaceAll('protocol=https','protocol=http')
-      args[args.length-1]=loopback
-      await mediaRun(tools['yt-dlp'],args,{cwd,signal,timeoutMs:30000,limit:maxBytes,output:join(cwd,movie),onBytes})
+      args[args.length-1]=largeSize ? loopback.replace('sample.mpd','long.mpd') : loopback
+      await mediaRun(tools['yt-dlp'],args,{cwd,signal,timeoutMs:30000,limit:Number.MAX_SAFE_INTEGER,output:join(cwd,movie),onBytes})
     }
   })
   const [l,r]=InMemoryTransport.createLinkedPair()
@@ -120,6 +127,32 @@ try {
   assert.deepEqual(await readdir(temp),[])
   assert.deepEqual(await readFile(saved.data.videoPath),fixture)
   console.log('PASS three detail frames, single download, export gate and temporary cleanup')
+
+  if(process.env.DREAMBROWSER_TEST_LONG_VIDEO==='1'){
+    execFileSync(bins.ffmpeg,['-v','error','-nostdin','-f','lavfi','-i','testsrc2=s=3840x2160:r=1/4:d=1920',
+      '-an','-threads','3','-g','5','-c:v','libx264','-crf','4','-preset','ultrafast','-movflags','+faststart','long.mp4'],
+      {cwd:run,windowsHide:true})
+    largeSize=(await stat(join(run,'long.mp4'))).size
+    assert.ok(largeSize>256*1024*1024)
+    let long=await execute('video_analyze',{url,samples:4,waitMs:0})
+    const longId=long.data.videoId
+    for(let n=0;n<12 && long.data.stage!=='ready';n++)long=await execute('video_result',{videoId:longId,waitMs:10000})
+    assert.equal(long.data.stage,'ready')
+    assert.equal(long.data.video.height,2160)
+    assert.equal(long.data.video.duration,1920)
+    assert.equal(long.data.video.bytes,largeSize)
+    const late=await execute('video_frames',{videoId:longId,times:[1860]})
+    assert.equal(late.data.frames[0].seconds,1860)
+    const size=await chromeSession.worker.evaluate(async data=>{
+      const image=await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'image/jpeg'}))
+      try{return [image.width,image.height]}finally{image.close()}
+    },late.images[0].data)
+    assert.deepEqual(size,[3840,2160])
+    console.log('PASS large download and native-resolution frame at 31:00',largeSize,size)
+    await execute('video_release',{videoId:longId})
+    largeSize=0
+    assert.deepEqual(await readdir(temp),[])
+  }
 
   block=true
   const pending=await execute('video_analyze',{url,waitMs:0})

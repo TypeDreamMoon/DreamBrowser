@@ -55,7 +55,8 @@ export function downloadError(diagnostics: string) {
 
 export type RunOptions = {
   cwd: string; signal: AbortSignal; timeoutMs: number; limit: number
-  output?:string; input?:Buffer; onBytes?:(count:number)=>void
+  output?:string; input?:Buffer; onBytes?:(count:number)=>void; allowEmpty?:boolean
+  onFrameTime?:(seconds:number)=>void
 }
 
 // Windows standalone yt-dlp can be a launcher with a Python child. Stop only
@@ -88,7 +89,8 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
   const stop=(error:unknown)=>{
     if(reason)return
     reason=error
-    terminate(child)
+    if (output) terminate(child)
+    else child.kill('SIGKILL')
   }
   const abort=()=>stop(signal.reason)
   signal.addEventListener('abort',abort,{once:true})
@@ -96,7 +98,17 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
   const chunks:Buffer[]=[]
   let size=0
   let diagnostics=''
-  child.stderr.on('data',(data:Buffer)=>{diagnostics=(diagnostics+data.toString('utf8')).slice(-8192)})
+  let measured=false
+  child.stderr.on('data',(data:Buffer)=>{
+    diagnostics=(diagnostics+data.toString('utf8')).slice(-8192)
+    if(options.onFrameTime && !measured){
+      const first=/Parsed_showinfo_[^\r\n]+?\bn:\s*0\s+pts:\s*-?\d+\s+pts_time:([\d.e+-]+)\s/.exec(diagnostics)
+      if(first && Number.isFinite(Number(first[1]))){
+        measured=true
+        options.onFrameTime(Number(first[1]))
+      }
+    }
+  })
   const closed = new Promise<number|null>(resolve=>{
     child.once('error',()=>{reason??=failure()})
     child.once('close',resolve)
@@ -122,7 +134,7 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
     const [code]=await Promise.all([closed,io.catch(()=>stop(failure()))])
     signal.throwIfAborted()
     if(reason)throw reason
-    if(code!==0 || !size)throw output ? downloadError(diagnostics) : failure()
+    if(code!==0 || (!size && !options.allowEmpty))throw output ? downloadError(diagnostics) : failure()
     return Buffer.concat(chunks)
   } finally {
     clearTimeout(deadline)

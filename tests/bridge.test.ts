@@ -33,6 +33,8 @@ test('video task status reports bounded progress, allows panel cancellation and 
   const taskId=randomUUID()
   const poll=(stage:string,done=0)=>session.dispatch('browser_status',{videoTask:{taskId,stage,bytes:1048576,done,total:8}},new AbortController().signal)
   assert.equal((await poll('downloading')).tasks[0].progress,'下载中 · 1.0 MiB')
+  const large=await session.dispatch('browser_status',{videoTask:{taskId,stage:'downloading',bytes:5*1024**3,done:0,total:12}},new AbortController().signal)
+  assert.equal(large.tasks[0].progress,'下载中 · 5120.0 MiB')
   assert.equal((await poll('sampling',3)).tasks[0].progress,'提取画面 · 3 / 8')
   await assert.rejects(poll('sampling',9),{code:'INVALID_ARGUMENT'})
   await session.ui({type:'ui',action:'cancel',taskId})

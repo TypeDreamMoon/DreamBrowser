@@ -126,7 +126,6 @@ export class VideoJobs {
 
   private async prepare(job:Job,height:Quality,samples:number) {
     const {signal}=job.controller
-    const deadline=setTimeout(()=>job.controller.abort(new BrowserError('VIDEO_TIMEOUT','分析超过总时限，视频已清理。')),360000)
     try{
       job.space=await workspace()
       const cwd=job.space.dir
@@ -152,7 +151,6 @@ export class VideoJobs {
       job.error=reason instanceof BrowserError?reason:new BrowserError('VIDEO_FAILED','视频分析失败，请检查视频和本地工具。')
       try {await this.clean(job)}catch{job.error=new BrowserError('VIDEO_CLEANUP_FAILED','无法清理视频临时目录，请检查本地临时文件。')}
     }finally{
-      clearTimeout(deadline)
       await this.call(job.profile,'browser_status',progress(job),AbortSignal.timeout(3000)).catch(()=>{})
       if(this.jobs.has(job.id))this.resetExpiry(job)
     }
@@ -188,7 +186,7 @@ export class VideoJobs {
     const job:Job={id:randomUUID(),profile,tab:args.tab,source,bins,started:Date.now(),stage:'downloading',
       controller:new AbortController(),work:Promise.resolve(),bytes:0,completed:0,total:args.samples??12}
     this.jobs.set(job.id,job)
-    job.work=this.prepare(job,args.maxHeight??720,args.samples??12)
+    job.work=this.prepare(job,args.maxHeight??'best',args.samples??12)
     return job
   }
 

@@ -16,7 +16,7 @@ export function isValidFolder(name: string): boolean {
     !/^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i.test(name)
 }
 
-function researchDirectory(folder?: string): string {
+export function researchDirectory(folder?: string): string {
   const root = process.env.DREAMBROWSER_RESEARCH_DIR ?? 'J:\\Research'
   if (!isAbsolute(root) || root.startsWith('//') || root.startsWith('\\\\') ||
       (process.platform === 'win32' && !/^[A-Za-z]:[\\/]/.test(root)) ||

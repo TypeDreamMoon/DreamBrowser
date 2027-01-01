@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { dirname,join,resolve } from 'node:path'
 import {videoSource} from '../shared/video-source.js'
-import {downloadArgs, maxBytes} from '../server/video-download.js'
+import {downloadArgs} from '../server/video-download.js'
 import {mediaRun,downloadError} from '../server/video-process.js'
 
 async function scratch(t:TestContext) {
@@ -23,7 +23,9 @@ test('yt-dlp is fixed to an anonymous single video-only source, without extra ar
   for(const format of args[args.indexOf('--format')+1].split('/')) {
     assert.ok(format.startsWith('bv[protocol=https][acodec=none][height<=720]'))
   }
-  assert.equal(args[args.indexOf('--max-filesize')+1],String(maxBytes))
+  const best=downloadArgs(videoSource('https://youtu.be/Abc_de-1234'),'best')
+  assert.ok(!best.some(arg=>/height<=|max-filesize|filesize<=|duration\s*</.test(arg)))
+  assert.ok(best.includes('!is_live'))
 })
 
 test('media subprocess has a bounded output, no inherited credentials and no shell', async t=>{

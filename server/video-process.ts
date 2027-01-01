@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { access, stat } from 'node:fs/promises'
+import { access, stat, statfs } from 'node:fs/promises'
 import { constants, createWriteStream } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -45,9 +45,9 @@ export function downloadError(diagnostics: string) {
   if (/drm|encrypted/i.test(diagnostics))
     return new BrowserError('VIDEO_PROTECTED','该视频受保护，无法下载分析。')
   if (/larger than|bigger than|file is too large|does not pass filter|doesn.t pass filter|live stream/i.test(diagnostics))
-    return new BrowserError('VIDEO_LIMIT','不支持直播、超过时长或体积限制的视频。')
+    return new BrowserError('VIDEO_LIMIT','不支持直播或来源不符合下载条件。')
   if (/requested format|formats? available|no video formats/i.test(diagnostics))
-    return new BrowserError('VIDEO_FORMAT_UNAVAILABLE','没有可用的独立画面流，或来源不支持当前清晰度。')
+    return new BrowserError('VIDEO_FORMAT_UNAVAILABLE','来源没有符合条件的媒体流。可尝试自动清晰度或导入授权的本地视频。')
   if (/no such option|unrecognized argument/i.test(diagnostics))
     return new BrowserError('VIDEO_TOOLS_OUTDATED','本机 yt-dlp 版本不支持所需选项。')
   return new BrowserError('VIDEO_DOWNLOAD_FAILED','视频下载失败，请检查视频是否公开、网络和 yt-dlp 版本。')
@@ -57,6 +57,16 @@ export type RunOptions = {
   cwd: string; signal: AbortSignal; timeoutMs: number; limit: number
   output?:string; input?:Buffer; onBytes?:(count:number)=>void; allowEmpty?:boolean
   onFrameTime?:(seconds:number)=>void
+}
+
+// Keep enough room for the OS. Recheck during streaming so parallel jobs
+// cannot individually budget the same free space for the entire download.
+export async function checkSpace(directory:string, incoming=0) {
+  const volume = await statfs(directory,{bigint:true})
+  const setting = process.env.DREAMBROWSER_VIDEO_RESERVE_MIB
+  const reserve = setting && /^\d{1,8}$/.test(setting) ? BigInt(setting) : 1024n
+  if (volume.bavail*volume.bsize < reserve*1048576n + BigInt(incoming))
+    throw new BrowserError('VIDEO_DISK_SPACE','本地可用空间不足，已停止写入。请腾出空间或指定其他临时磁盘。')
 }
 
 // Windows standalone yt-dlp can be a launcher with a Python child. Stop only
@@ -75,6 +85,7 @@ function terminate(child: ReturnType<typeof spawn>) {
 
 export async function mediaRun(exe:string, args:string[], options:RunOptions):Promise<Buffer> {
   const {signal, cwd, limit, output, timeoutMs, onBytes, input}=options
+  if(output)await checkSpace(cwd)
   signal.throwIfAborted()
   const failure = () => new BrowserError('VIDEO_PROCESS_FAILED','视频工具执行失败。请检查文件格式与依赖版本。')
   const env:NodeJS.ProcessEnv = {
@@ -116,8 +127,17 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
   child.stdin.on('error',()=>{ /* process exit determines the result */ })
   child.stdin.end(input)
   const receive = async function* (stream:AsyncIterable<Buffer>) {
+    let checkAt=0
     for await (const chunk of stream) {
       size+=chunk.length
+      if(output){
+        deadline.refresh()
+        if(size>=checkAt){
+          try { await checkSpace(cwd,chunk.length) }
+          catch(error){stop(error);throw error}
+          checkAt=size+8*1024*1024
+        }
+      }
       if(size>limit){
         const err=new BrowserError('VIDEO_TOO_LARGE','视频或帧数据超过限制。请降低清晰度或减少取帧数量。')
         stop(err)

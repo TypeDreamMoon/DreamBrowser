@@ -4,8 +4,9 @@ import {lstat, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {BrowserError, type Result} from '../shared/types.js'
-import {writeArchive} from './archive.js'
+import {researchDirectory,writeArchive} from './archive.js'
 import {movie, type VideoMeta} from './video-download.js'
+import {checkSpace} from './video-process.js'
 import type {Overview} from './video-frames.js'
 
 export async function workspace() {
@@ -40,7 +41,12 @@ export async function saveVideo(cwd:string,meta:VideoMeta,overview:Overview,sour
   const hash=createHash('sha256')
   async function* chunks() {
     let size=0
+    let checkAt=0
     for await (const data of createReadStream(path,{signal})){
+      if(size>=checkAt){
+        await checkSpace(destination,meta.bytes-size)
+        checkAt=size+32*1024*1024
+      }
       size+=data.length
       if(size>meta.bytes)throw new BrowserError('VIDEO_CHANGED','视频已变化，取消保存。')
       hash.update(data)
@@ -57,6 +63,7 @@ export async function saveVideo(cwd:string,meta:VideoMeta,overview:Overview,sour
   const files=new Map<string,Buffer|AsyncIterable<Buffer>>([
     [name,chunks()],['storyboard.jpg',jpeg],['manifest.json',manifest()]
   ])
+  const destination=researchDirectory(folder)
   const directory=await writeArchive(folder,'video',files,signal,check)
   return {directory,videoPath:join(directory,name),storyboardPath:join(directory,'storyboard.jpg'),
     manifestPath:join(directory,'manifest.json'),bytes:meta.bytes,audio:false}

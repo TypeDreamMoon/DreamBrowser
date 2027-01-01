@@ -128,7 +128,7 @@ export class Session {
     if(typeof taskId!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(taskId)
         || !['downloading','probing','sampling','ready','failed'].includes(stage)
         || ![bytes,done,total].every(n=>Number.isSafeInteger(n) && n>=0)
-        || bytes>256*1024*1024 || done>total || total>16)throw invalid()
+        || done>total || total>16)throw invalid()
     const prior=this.videoTasks.get(taskId)
     if(stage==='ready' || stage==='failed'){
       this.videoTasks.delete(taskId)

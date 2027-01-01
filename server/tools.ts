@@ -95,12 +95,12 @@ const waitMs = z.int().min(0).max(20000).optional().describe('等待毫秒数，
 define('browser_video_analyze', '仅用于用户授权下载的公开视频。用 yt-dlp 临时下载无音轨画面，返回带时间码的分镜图和候选切镜点，供你分析。必须指定 url 或 tab 其中一个。未完成时用 browser_video_result 续查，不要重复下载。', {
   ...profile, tab:tab.optional(), url:url.optional().describe('单个 B 站 BV/av 或 YouTube 视频 HTTPS 链接。请勿传入凭据或播放列表。'),
   samples:z.int().min(4).max(16).optional().describe('预览帧数，默认 12。'),
-  maxHeight:z.union([z.literal(360),z.literal(480),z.literal(720),z.literal(1080)]).optional().describe('最大视频高度，默认 720。'),
+  maxHeight:z.union([z.int().positive(),z.literal('best')]).optional().describe('默认 best 选源站可用的最高画质，也可以按需指定最大像素高度。'),
   waitMs,
 }, 'add');
 define('browser_video_result', '查询下载和分析进度。ready 后返回分镜图、时长、帧率和切镜候选。', { ...profile, videoId, waitMs }, 'read');
 define('browser_video_frames', '按秒提取 1 至 6 张清晰帧，按请求顺序返回图片及实际时间。适合核对动作、特效和运镜。', {
-  ...profile, videoId, times:z.array(z.number().min(0).lt(1800)).min(1).max(6).describe('时间点列表，单位为秒，可带小数。'),
+  ...profile, videoId, times:z.array(z.number().min(0)).min(1).max(6).describe('时间点列表，单位为秒，可带小数，不超过视频实际时长。'),
 },'read');
 define('browser_save_video', '用户明确要求保存且允许本地导出时，将分析过的无音轨视频、分镜图和清单写入研究目录。', {
   ...profile, videoId, folder,

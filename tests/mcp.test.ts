@@ -115,7 +115,7 @@ test('rejects malformed arguments and private operations before discovery or dis
   const invalid: Array<[string, Args]> = [
     ['browser_video_analyze',{}], ['browser_video_analyze',{tab,url:'https://youtu.be/abcd1234567'}],
     ['browser_video_analyze',{tab,extraArgs:'--exec'}], ['browser_video_analyze',{tab,cookies:'firefox'}],
-    ['browser_video_analyze',{tab,maxHeight:4320}], ['browser_video_analyze',{tab,samples:99}],
+    ['browser_video_analyze',{tab,maxHeight:0}], ['browser_video_analyze',{tab,samples:99}],
     ['browser_video_result',{videoId:tab,waitMs:99999}], ['browser_video_frames',{videoId:tab,times:[]}],
     ['browser_video_frames',{videoId:tab,times:[-1]}],['browser_video_frames',{videoId:tab,times:[1,2,3,4,5,6,7]}],
     ['browser_video_release',{videoId:'../file'}],['browser_save_video',{videoId:tab,folder:'..'}],

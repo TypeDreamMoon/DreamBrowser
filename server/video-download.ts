@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { freemem } from 'node:os'
-import type { VideoSource } from '../shared/video-source.js'
+import { extractors, type VideoSource } from '../shared/video-source.js'
 import { BrowserError } from '../shared/types.js'
 import { mediaRun, type Binaries } from './video-process.js'
 
@@ -21,7 +21,7 @@ export function downloadArgs(source:VideoSource, height:Quality) {
     '--no-playlist','--playlist-items','1','--no-progress','--no-mtime','--no-continue',
     '--no-write-info-json','--no-write-thumbnail','--no-write-subs','--no-download-archive',
     '--downloader','native','--fixup','never','--socket-timeout','15','--retries','1','--extractor-retries','1',
-    '--use-extractors',source.site==='youtube'?'youtube':'BiliBili',
+    '--use-extractors',extractors[source.site],
     '--match-filters','!is_live','--format-sort','res,fps,codec','--format',stream,
     '--print-to-file','before_dl:%(title)j','title.json','--no-simulate','--output','-','--',source.url,
   ]

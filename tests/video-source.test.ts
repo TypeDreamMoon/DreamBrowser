@@ -15,6 +15,20 @@ test('video sources keep only a single public ID and the Bilibili part', ()=>{
   assert.equal(videoSource('https://bilibili.com/video/av123').part,1)
 })
 
+test('recognize individual public IDs beyond YouTube and Bilibili while stripping query data',()=>{
+  for(const [site,url] of [
+    ['vimeo','https://player.vimeo.com/video/12345678'],['twitter','https://x.com/sample/status/1234567890'],
+    ['instagram','https://www.instagram.com/reel/ABC_def/'],['dailymotion','https://dai.ly/x123456'],
+    ['douyin','https://www.douyin.com/video/1234567890123456789'],['tiktok','https://www.tiktok.com/@tester/video/1234567890'],
+    ['twitch','https://www.twitch.tv/sample/clip/Clip1234']
+  ]){
+    const source=videoSource(url+'?token=not-public#fragment')
+    assert.equal(source.site,site)
+    assert.doesNotMatch(source.url,/[?#]/)
+    assert.deepEqual(videoSource(source.url),source)
+  }
+})
+
 test('reject arbitrary fetch targets, ambiguous playlists and non-web sources', ()=>{
   for(const raw of ['file:///video.mp4','--exec','http://127.0.0.1/a.mp4','https://www.youtube.com.attacker.test/watch?v=Abc_de-1234',
     'https://youtube.com:8443/watch?v=Abc_de-1234','https://u@youtube.com/watch?v=Abc_de-1234',

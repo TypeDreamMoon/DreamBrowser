@@ -195,7 +195,7 @@ describe('Windows Native Messaging host', { skip: process.platform !== 'win32' }
     writeFileSync(join(source,'whisper-bin-x64.zip'),'corrupted')
     const result=spawnSync(exe,['--install-speech',dest,source],{windowsHide:true,encoding:'utf8',timeout:10000})
     assert.equal(result.status,1)
-    assert.match(result.stdout,/SPEECH_INTEGRITY/)
+    assert.match(result.stdout,/SPEECH_INTEGRITY 语音组件校验失败/)
     assert.deepEqual(readdirSync(dest),[])
   })
 

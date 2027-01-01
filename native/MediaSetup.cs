@@ -75,19 +75,20 @@ internal static class MediaSetup
     // Explicit local PowerShell action, independent of the browser and MCP.
     public static async Task<int> InstallLocal(string modelParent, string cache)
     {
+        await using var output = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false));
         try
         {
             using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(20));
             var folder = MediaPaths.Speech(MediaPaths.Normalize(modelParent));
             await SpeechBundle.Install(folder, cache.Length == 0 ? null : MediaPaths.Normalize(cache),
                 _ => Task.CompletedTask, stop.Token);
-            Console.WriteLine("已校验本地语音组件，位置为 " + folder);
+            await output.WriteLineAsync("已校验本地语音组件，位置为 " + folder);
             return 0;
         }
         catch (Exception failure)
         {
             var error = Explain(failure);
-            Console.WriteLine(error.Code + " " + error.Message);
+            await output.WriteLineAsync(error.Code + " " + error.Message);
             return 1;
         }
     }

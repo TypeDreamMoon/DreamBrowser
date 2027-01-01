@@ -1,4 +1,4 @@
-import { BrowserError, type Args, type Grant, type Result, type State } from '../shared/types.js'
+import { BrowserError, type Args, type FileLocations, type Grant, type Result, type State } from '../shared/types.js'
 import { action, detach, detachAll, screenshotSessions } from './actions.js'
 import { extract } from './extract.js'
 import { videoSource } from '../shared/video-source.js'
@@ -44,6 +44,7 @@ export class Session {
   private running = new Map<string, Running>()
   private videoTasks = new Map<string, {startedAt:number; updated:number; progress:string; stopped:boolean}>()
   private media = new MediaSettings()
+  private locations:FileLocations = {exportDir:'',inboxDir:''}
   private recent: State['recent'] = []
   private writes: Promise<void> = Promise.resolve()
   private uiQueue: Promise<unknown> = Promise.resolve()
@@ -57,6 +58,9 @@ export class Session {
   private async restore() {
     await chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
     await this.media.restore()
+    const saved=(await chrome.storage.local.get('locations')).locations as FileLocations|undefined
+    if(saved && typeof saved.exportDir==='string' && typeof saved.inboxDir==='string')
+      this.locations={exportDir:saved.exportDir,inboxDir:saved.inboxDir}
     const {identity} = await chrome.storage.local.get('identity')
     if (identity) {
       // Older installations have no site policy. Keep their ID and other settings.
@@ -96,7 +100,7 @@ export class Session {
     }
     return {
       connected: this.connected, ...this.identity, allowExport: this.allowExport, videoIntegration:true, videoProtocol:2,
-      tasks, speechEnabled:this.media.options.enabled, mediaProtocol:1,
+      tasks, speechEnabled:this.media.options.enabled, mediaProtocol:1, locationProtocol:1,
       recent: this.recent.slice(), lastError: this.lastError,
       tabCount: this.grants.size, originCount: this.allowedOrigins.length, screenshotSessions:screenshotSessions()
     }
@@ -107,7 +111,7 @@ export class Session {
   }
 
   private state(): State {
-    return { ...this.status(), media:this.media.state, allowedOrigins: this.allowedOrigins.slice(),
+    return { ...this.status(), media:this.media.state, locations:{...this.locations}, allowedOrigins: this.allowedOrigins.slice(),
       grants: [...this.grants.values()].map(panelGrant) }
   }
 
@@ -226,6 +230,26 @@ export class Session {
     if (m.type !== 'ui') throw invalid()
     switch (m.action) {
       case 'state': return
+      case 'locations': {
+        if(![m.exportDir,m.inboxDir].every(path=>typeof path==='string' && path.length<=1024))throw invalid()
+        let reply:Args
+        try{
+          reply=await chrome.runtime.sendNativeMessage('com.dreambrowser.host',{
+            kind:'media',version:1,action:'locations',exportDir:m.exportDir.trim(),inboxDir:m.inboxDir.trim()
+          })
+        }catch{throw new BrowserError('MEDIA_HOST_MISSING','请更新 Windows 完整包后再设置文件目录。')}
+        if(!reply?.ok || typeof reply.exportDir!=='string' || typeof reply.inboxDir!=='string')
+          throw new BrowserError('INVALID_FILE_LOCATION',reply?.message||'请选择有效的本地目录。')
+        const locations={exportDir:reply.exportDir,inboxDir:reply.inboxDir}
+        // Consent to write to the previous location never covers a new one.
+        if(this.allowExport && this.locations.exportDir!==locations.exportDir){
+          this.allowExport=false
+          await this.save()
+        }
+        await chrome.storage.local.set({locations})
+        this.locations=locations
+        return
+      }
       case 'mediaInspect': case 'mediaSave': case 'mediaInstall': case 'mediaCancel': case 'mediaToggle':
         return this.media.change(m)
       case 'grant': {
@@ -331,10 +355,9 @@ export class Session {
     await this.ready
     if (signal.aborted) throw cancelled()
     if (tool === 'browser_status') {
-      if(args.mediaConfig===true)return {...this.status(),mediaConfig:this.media.options}
-      if(!args.videoTask)return this.status()
-      const videoCancelled=this.progress(args.videoTask)
-      return {...this.status(),videoCancelled}
+      const report=args.videoTask?{videoCancelled:this.progress(args.videoTask)}:{}
+      const config=args.mediaConfig===true?{mediaConfig:{...this.media.options,...this.locations}}:{}
+      return {...this.status(),...report,...config}
     }
     if (tool === 'browser_cancel') return {cancelled: this.cancel(args.taskId)}
     if (this.identity.paused) throw new BrowserError('PAUSED', 'DreamBrowser 已在侧边栏暂停。')
@@ -403,7 +426,7 @@ export class Session {
     if (control.has(tool) && g.mode !== 'control') throw new BrowserError('CONTROL_REQUIRED', '此页面仅允许读取。')
     await this.current(g)
     signal.throwIfAborted()
-    if (tool === 'browser_export_check') return { allowed: true }
+    if (tool === 'browser_export_check') return { allowed: true, exportDir:this.locations.exportDir }
     if (tool === 'browser_screenshot') {
       const result = await withoutPointer(g, () => action(tool, g, args, signal),
         () => this.shouldDraw(g) && !signal.aborted)

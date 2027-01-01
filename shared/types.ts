@@ -18,6 +18,7 @@ export interface Grant {
 }
 
 export type MediaOptions = {cacheDir:string; modelDir:string; enabled:boolean}
+export type FileLocations = {exportDir:string; inboxDir:string}
 export type MediaPanel = MediaOptions & {
   phase:'unknown'|'missing'|'installed'|'downloading'|'cancelling'|'blocked'|'error'
   target?:string
@@ -43,6 +44,7 @@ export interface State {
   recent: Array<{ tool: string, ok: boolean, code?: string, at: number }>
   lastError?: string
   media?: MediaPanel
+  locations?: FileLocations
 }
 
 export class BrowserError extends Error {

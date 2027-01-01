@@ -61,15 +61,23 @@ internal static class MediaPaths
     // Called only after the user clicks the matching chooser in the extension.
     // The dialog belongs to a separate, short-lived Native Messaging process.
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public static async Task<string?> Pick(bool model)
+    public static async Task<string?> Pick(string action)
     {
+        var title = action switch
+        {
+            "pickModel" => "选择语音模型安装位置",
+            "pickCache" => "选择视频缓存目录",
+            "pickExport" => "选择导出目录",
+            "pickInbox" => "选择本地视频收件箱",
+            _ => throw Invalid()
+        };
         var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
                 dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true)!)!;
-                dynamic? folder = shell.BrowseForFolder(0, model ? "选择语音模型安装位置" : "选择视频缓存目录", 0x51);
+                dynamic? folder = shell.BrowseForFolder(0, title, 0x51);
                 string? path = folder == null ? null : (string)folder.Self.Path;
                 result.TrySetResult(path is null ? null : Normalize(path));
             }

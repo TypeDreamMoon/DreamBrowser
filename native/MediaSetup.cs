@@ -30,15 +30,29 @@ internal static class MediaSetup
     {
         try
         {
+            if (message.GetProperty("version").GetRawText() != "1" ||
+                message.GetProperty("action").GetString() is not string action)
+                throw new InvalidDataException();
+            if (action == "locations")
+            {
+                if (!Wire.HasKeys(message, "kind", "version", "action", "exportDir", "inboxDir") ||
+                    message.GetProperty("exportDir").GetString() is not string export ||
+                    message.GetProperty("inboxDir").GetString() is not string inbox)
+                    throw new InvalidDataException();
+                var exportDir = MediaPaths.Normalize(export);
+                var inboxDir = MediaPaths.Normalize(inbox);
+                if (inboxDir.Length > 0 && !Directory.Exists(inboxDir))
+                    throw new MediaError("VIDEO_INBOX_MISSING", "请选择已经存在的视频收件箱。");
+                await Reply(output, new { ok = true, exportDir, inboxDir });
+                return;
+            }
             if (!Wire.HasKeys(message, "kind", "version", "action", "cacheDir", "modelDir") ||
-                message.GetProperty("version").GetRawText() != "1" ||
-                message.GetProperty("action").GetString() is not string action ||
                 message.GetProperty("cacheDir").GetString() is not string cache ||
                 message.GetProperty("modelDir").GetString() is not string model)
                 throw new InvalidDataException();
-            if (action is "pickCache" or "pickModel")
+            if (action is "pickCache" or "pickModel" or "pickExport" or "pickInbox")
             {
-                var path = await MediaPaths.Pick(action == "pickModel");
+                var path = await MediaPaths.Pick(action);
                 await Reply(output, new { ok = true, path });
                 return;
             }

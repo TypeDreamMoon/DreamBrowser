@@ -41,7 +41,8 @@ try {
         ' · AI 指针' + (status.showPointer === undefined ? '待重载' : status.showPointer ? '开' : '关') +
         ' · 截图调试' + (status.allowScreenshots === undefined ? '待重载' : status.allowScreenshots ? '连接数 ' + status.screenshotSessions : '关') +
         ' · 视频分析' + (status.videoProtocol >= 2 ? '已就绪' : status.videoIntegration ? '待重载长视频版' : '待更新扩展') +
-        ' · 离线转录' + (status.mediaProtocol >= 1 ? status.speechEnabled ? '已启用' : '关闭' : '待更新扩展'))
+        ' · 离线转录' + (status.mediaProtocol >= 1 ? status.speechEnabled ? '已启用' : '关闭' : '待更新扩展') +
+        ' · 目录设置' + (status.locationProtocol >= 1 ? '已就绪' : '待更新扩展'))
     }
   }
 } catch {

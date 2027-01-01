@@ -67,7 +67,7 @@ test('media options are local, download and activation are separate, and status 
   assert.doesNotMatch(JSON.stringify(await status()),/private|modelDir|cacheDir/)
   const restored=new Session()
   assert.deepEqual((await restored.dispatch('browser_status',{mediaConfig:true},new AbortController().signal)).mediaConfig,
-    {...dirs,enabled:true})
+    {...dirs,enabled:true,exportDir:'',inboxDir:''})
   assert.equal((await ui('mediaSave',{...dirs,cacheDir:''})).enabled,true)
   assert.equal((await ui('mediaSave',{modelDir:'',cacheDir:''})).enabled,false)
   assert.equal(ports.length,2)

@@ -1,6 +1,7 @@
 import { BrowserError, type Args, type Grant, type Result, type State } from '../shared/types.js'
 import { action, detach, detachAll, screenshotSessions } from './actions.js'
 import { extract } from './extract.js'
+import { videoSource } from '../shared/video-source.js'
 import { removePointer, showPointer, withoutPointer, type Point } from './pointer.js'
 import { backTab, closeTab, grantTab, navigateTab, openTab, parsePageURL, refreshOwned, verifyTab } from './tabs.js'
 
@@ -289,7 +290,17 @@ export class Session {
     if (tool === 'browser_status') return this.status()
     if (tool === 'browser_cancel') return {cancelled: this.cancel(args.taskId)}
     if (this.identity.paused) throw new BrowserError('PAUSED', 'DreamBrowser 已在侧边栏暂停。')
-    if (tool === 'browser_tabs') return {tabs: [...this.grants.values()].map(visible)}
+    if (tool === 'browser_tabs') {
+      // Internal lookup for the local video tools. Normal tab listings still
+      // strip all queries, including video IDs and multipart selectors.
+      if ('videoTab' in args) {
+        const grant = this.grants.get(args.videoTab)
+        if (!grant) throw denied()
+        const page = await this.current(grant)
+        return { source: videoSource(page.url).url }
+      }
+      return {tabs: [...this.grants.values()].map(visible)}
+    }
     if (!read.has(tool) && !control.has(tool)) throw new BrowserError('UNKNOWN_TOOL','未知的浏览器操作。')
     if (control.has(tool) && this.identity.strict) throw new BrowserError('STRICT_MODE', '严格模式下仅允许读取。')
     if (tool === 'browser_screenshot' && !this.identity.allowScreenshots)

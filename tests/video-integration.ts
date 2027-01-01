@@ -83,7 +83,7 @@ try {
       args[args.indexOf('--use-extractors')+1]='generic'
       args[args.indexOf('--format')+1]=args[args.indexOf('--format')+1].replaceAll('protocol=https','protocol=http')
       args[args.length-1]=largeSize ? loopback.replace('sample.mpd','long.mpd') : loopback
-      await mediaRun(tools['yt-dlp'],args,{cwd,signal,timeoutMs:30000,limit:Number.MAX_SAFE_INTEGER,output:join(cwd,movie),onBytes})
+      await mediaRun(tools['yt-dlp'],args,{cwd,signal,timeoutMs:90000,limit:Number.MAX_SAFE_INTEGER,output:join(cwd,movie),onBytes})
     }
   })
   const [l,r]=InMemoryTransport.createLinkedPair()
@@ -101,8 +101,19 @@ try {
   assert.equal(start.data.stage,'downloading')
   for(let n=0;n<60 && !(await ui('state')).tasks.length;n++)await delay(50)
   assert.ok((await ui('state')).tasks.some((job:Args)=>job.taskId===videoId && job.tool==='browser_video_analyze'))
-  const result=await execute('video_result',{videoId,waitMs:20000})
-  assert.equal(result.data.stage,'ready')
+  // waitMs bounds one MCP response. The Windows binary can still be exiting
+  // and cleaning up after the last download byte. Require a successful exit.
+  async function finish(id:string){
+    for(let n=0;n<12;n++){
+      const reply=await execute('video_result',{videoId:id,waitMs:10000})
+      if(reply.data.stage==='ready')return reply
+      assert.equal(reply.data.next,'browser_video_result')
+      assert.equal(reply.data.videoId,id)
+      console.log('Pending',reply.data.stage,reply.data.downloadedBytes,'bytes')
+    }
+    throw Error('Video job did not finish within the integration test deadline')
+  }
+  const result=await finish(videoId)
   assert.equal(result.images.length,1)
   assert.equal(result.images[0].mimeType,'image/jpeg')
   assert.equal(result.data.video.width,640)
@@ -134,10 +145,8 @@ try {
       {cwd:run,windowsHide:true})
     largeSize=(await stat(join(run,'long.mp4'))).size
     assert.ok(largeSize>256*1024*1024)
-    let long=await execute('video_analyze',{url,samples:4,waitMs:0})
-    const longId=long.data.videoId
-    for(let n=0;n<12 && long.data.stage!=='ready';n++)long=await execute('video_result',{videoId:longId,waitMs:10000})
-    assert.equal(long.data.stage,'ready')
+    const longId=(await execute('video_analyze',{url,samples:4,waitMs:0})).data.videoId
+    const long=await finish(longId)
     assert.equal(long.data.video.height,2160)
     assert.equal(long.data.video.duration,1920)
     assert.equal(long.data.video.bytes,largeSize)

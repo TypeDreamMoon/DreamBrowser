@@ -134,6 +134,8 @@ export async function mediaRun(exe:string, args:string[], options:RunOptions):Pr
     const [code]=await Promise.all([closed,io.catch(()=>stop(failure()))])
     signal.throwIfAborted()
     if(reason)throw reason
+    if(!size && options.allowEmpty && options.onFrameTime && /Could not open encoder before EOF|received no packets/i.test(diagnostics))
+      return Buffer.alloc(0)
     if(code!==0 || (!size && !options.allowEmpty))throw output ? downloadError(diagnostics) : failure()
     return Buffer.concat(chunks)
   } finally {

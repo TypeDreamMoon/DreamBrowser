@@ -47,6 +47,8 @@ test('decode a synthetic silent clip, verify real cut times and seek to the next
     const pixel=execFileSync(bins.ffmpeg,['-v','error','-i','pipe:0','-vf','scale=1:1','-frames:v','1',
       '-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{input:frame.jpeg,windowsHide:true})
     assert.ok(pixel[2]>220 && pixel[0]<30 && pixel[1]<30)
+    const last = await detailFrame(ctx,5.999)
+    assert.ok(last.measured && Math.abs(last.seconds - 143/24)<.001)
     await assert.rejects(detailFrame(ctx,6),{code:'VIDEO_TIME_RANGE'})
     await assert.rejects(detailFrame(ctx,-1),{code:'VIDEO_TIME_RANGE'})
   })

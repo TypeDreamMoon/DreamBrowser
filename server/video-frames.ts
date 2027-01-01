@@ -29,14 +29,29 @@ function guardTime(seconds:number,meta:VideoMeta) {
 
 // Inputs are restricted to validated local MP4/WebM files. Use accurate input
 // seeking and never embed a site title, subtitle, or URL in an FFmpeg filter.
-export async function detailFrame(ctx:FrameContext,seconds:number) {
+async function seek(ctx:FrameContext,seconds:number,filter:string[],limit:number) {
   guardTime(seconds,ctx.meta)
-  const {ffmpeg,cwd,signal}=ctx
+  const {ffmpeg,cwd,signal,meta}=ctx
+  // Accurate seeks between the last frame PTS and the end of the stream
+  // may return no bytes. Retry just behind that point and report the real PTS.
+  const step=1/(meta.fps||24)
+  const positions=[seconds]
+  if(meta.duration-seconds<=Math.max(.5,step*2)){
+    positions.push(Math.max(0,seconds-step),Math.max(0,seconds-Math.max(.5,step*2)))
+  }
+  for(const position of new Set(positions)){
+    let actual:number|undefined
+    const bytes=await mediaRun(ffmpeg,[...videoInput(position,true),...filter],
+      {cwd,signal,timeoutMs:12000,limit,allowEmpty:true,onFrameTime:t=>{actual=t}})
+    if(bytes.length)return {bytes,requested:seconds,seconds:actual??position,measured:actual!==undefined}
+  }
+  throw failed()
+}
+
+export async function detailFrame(ctx:FrameContext,seconds:number) {
   const filter="scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:flags=lanczos,setsar=1"
-  let actual:number|undefined
-  const jpeg=checkedJpeg(await mediaRun(ffmpeg,[...videoInput(seconds,true),'-vf',filter+',showinfo','-fps_mode','passthrough',...jpegArgs()],
-    {cwd,signal,timeoutMs:12000,limit:sizeLimit,onFrameTime:t=>{actual=t}}))
-  return {jpeg,requested:seconds,seconds:actual??seconds,measured:actual!==undefined}
+  const {bytes,...time}=await seek(ctx,seconds,['-vf',filter+',showinfo','-fps_mode','passthrough',...jpegArgs()],sizeLimit)
+  return {jpeg:checkedJpeg(bytes),...time}
 }
 
 async function detectCuts({ffmpeg,cwd,signal}:FrameContext) {
@@ -123,12 +138,11 @@ export async function storyboard(ctx:FrameContext,samples:number,onFrame:(count:
   for(let i=0;i<timestamps.length;i++){
     signal.throwIfAborted()
     const seconds=timestamps[i]
-    guardTime(seconds,meta)
     const filter='scale='+w+':'+h+':force_original_aspect_ratio=decrease:flags=bicubic,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2:color=black,setsar=1'
-    let measured=false
-    const frame=await mediaRun(ffmpeg,[...videoInput(seconds,true),'-vf',filter+',showinfo','-frames:v','1',
+    const {bytes:frame,measured,seconds:actual}=await seek(ctx,seconds,['-vf',filter+',showinfo','-frames:v','1',
       '-fps_mode','passthrough','-pix_fmt','rgb24','-c:v','rawvideo','-threads','1','-f','rawvideo','pipe:1'],
-      {cwd,signal,timeoutMs:12000,limit:w*h*3,onFrameTime:t=>{timestamps[i]=t;measured=true}})
+      w*h*3)
+    timestamps[i]=actual
     if(!measured && !warnings.includes('部分时间码为请求时间。'))warnings.push('部分时间码为请求时间。')
     if(frame.length!==w*h*3)throw failed()
     const x=margin+(i%columns)*(w+margin), y=margin+Math.floor(i/columns)*(h+caption+margin)

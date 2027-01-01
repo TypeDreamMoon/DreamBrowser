@@ -25,6 +25,10 @@ const busy=()=>new BrowserError('VIDEO_BUSY','当前视频任务繁忙，请稍�
 const refused=()=>new BrowserError('VIDEO_SCOPE','当前资料只允许指定站点，请用已授权视频标签的 tab，或启用允许所有网站。')
 const ttl=15*60*1000
 
+function progress(job:Job) {
+  return {videoTask:{taskId:job.id,stage:job.stage,bytes:job.bytes,done:job.completed,total:job.total}}
+}
+
 async function waitBriefly(promise:Promise<void>, ms:number, signal:AbortSignal) {
   signal.throwIfAborted()
   if(!ms)return
@@ -43,13 +47,14 @@ export class VideoJobs {
   private closed=false
   constructor(private readonly call:Call, private readonly engine:VideoEngine=tools){}
 
-  private async authorize(profile:string,tab:string|undefined,signal:AbortSignal,save=false) {
+  private async authorize(profile:string,tab:string|undefined,signal:AbortSignal,save=false,report:Args={}) {
     signal.throwIfAborted()
     const check=AbortSignal.any([signal,AbortSignal.timeout(7000)])
-    const status=await this.call(profile,'browser_status',{},check)
+    const status=await this.call(profile,'browser_status',report,check)
     if(status.connected!==true)throw new BrowserError('DISCONNECTED','Chrome 连接已断开。')
     if(status.paused!==false)throw new BrowserError('PAUSED','DreamBrowser 已暂停。')
     if(status.strict!==false)throw new BrowserError('STRICT_MODE','严格模式下不下载或处理视频。')
+    if(status.videoCancelled)throw cancelled()
     if(save && status.allowExport!==true)throw new BrowserError('EXPORT_DENIED','请先在侧边栏允许导出到本机。')
     if(!tab){
       if(status.allowAllSites!==true)throw refused()
@@ -64,8 +69,8 @@ export class VideoJobs {
     return videoSource(source)
   }
 
-  private async check(job:Job,signal:AbortSignal,save=false) {
-    const source=await this.authorize(job.profile,job.tab,signal,save)
+  private async check(job:Job,signal:AbortSignal,save=false,announce=false) {
+    const source=await this.authorize(job.profile,job.tab,signal,save,announce?progress(job):{})
     if(source && source.url!==job.source.url)
       throw new BrowserError('TAB_CHANGED','视频来源已经变化，请重新开始分析。')
     signal.throwIfAborted()
@@ -77,14 +82,14 @@ export class VideoJobs {
     const timer=setInterval(async()=>{
       if(checking || signal.aborted)return
       checking=true
-      try {await this.check(job,signal,save)}
+      try {await this.check(job,signal,save,job.stage!=='ready')}
       catch(error){
         if(!signal.aborted)controller.abort(error)
       } finally {checking=false}
-    },2500)
+    },1500)
     try {
       const result=await fn()
-      await this.check(job,signal,save)
+      await this.check(job,signal,save,job.stage!=='ready')
       return result
     } finally {clearInterval(timer)}
   }
@@ -125,13 +130,16 @@ export class VideoJobs {
     try{
       job.space=await workspace()
       const cwd=job.space.dir
+      await this.check(job,signal,false,true)
       await this.guarded(job,signal,async()=>{
         signal.throwIfAborted()
         await this.engine.download(job.bins,job.source,height,cwd,signal,n=>{job.bytes=n})
         job.stage='probing'
+        await this.check(job,signal,false,true)
         await job.space!.verify()
         job.meta=await this.engine.inspect(job.bins,cwd,signal)
         job.stage='sampling'
+        await this.check(job,signal,false,true)
         job.overview=await this.engine.preview({ffmpeg:job.bins.ffmpeg,cwd,signal,meta:job.meta},samples,(done,total)=>{
           job.completed=done
           job.total=total
@@ -145,6 +153,7 @@ export class VideoJobs {
       try {await this.clean(job)}catch{job.error=new BrowserError('VIDEO_CLEANUP_FAILED','无法清理视频临时目录，请检查本地临时文件。')}
     }finally{
       clearTimeout(deadline)
+      await this.call(job.profile,'browser_status',progress(job),AbortSignal.timeout(3000)).catch(()=>{})
       if(this.jobs.has(job.id))this.resetExpiry(job)
     }
   }

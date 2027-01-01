@@ -41,6 +41,7 @@ export class Session {
   private allowExport = false
   private grants = new Map<string, Grant>()
   private running = new Map<string, Running>()
+  private videoTasks = new Map<string, {startedAt:number; updated:number; progress:string; stopped:boolean}>()
   private recent: State['recent'] = []
   private writes: Promise<void> = Promise.resolve()
   private uiQueue: Promise<unknown> = Promise.resolve()
@@ -84,9 +85,15 @@ export class Session {
   }
 
   private status() {
+    const tasks:State['tasks']=[...this.running.values()].map(({controller,...info})=>info)
+    for(const [taskId,entry] of this.videoTasks){
+      if(Date.now()-entry.updated>15000){this.videoTasks.delete(taskId); continue}
+      tasks.push({taskId,tool:'browser_video_analyze',startedAt:entry.startedAt,
+        progress:entry.stopped?'正在取消':entry.progress})
+    }
     return {
       connected: this.connected, ...this.identity, allowExport: this.allowExport,
-      tasks: [...this.running.values()].map(({controller, ...info}) => info),
+      tasks,
       recent: this.recent.slice(), lastError: this.lastError,
       tabCount: this.grants.size, originCount: this.allowedOrigins.length, screenshotSessions:screenshotSessions()
     }
@@ -102,13 +109,42 @@ export class Session {
   }
 
   cancel(id: string) {
+    const video=this.videoTasks.get(id)
+    if(video){video.stopped=true;return true}
     const task = this.running.get(id)
     task?.controller.abort(cancelled())
     return !!task
   }
 
   stopAll() {
+    for(const job of this.videoTasks.values())job.stopped=true
     for (const task of this.running.values()) this.cancel(task.taskId)
+  }
+
+  // The downloader lives in the MCP process. Exchange only bounded numeric
+  // progress over the existing status channel, never video URLs or file paths.
+  private progress(report:Args) {
+    const {taskId,stage,bytes,done,total}=report
+    if(typeof taskId!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(taskId)
+        || !['downloading','probing','sampling','ready','failed'].includes(stage)
+        || ![bytes,done,total].every(n=>Number.isSafeInteger(n) && n>=0)
+        || bytes>256*1024*1024 || done>total || total>16)throw invalid()
+    const prior=this.videoTasks.get(taskId)
+    if(stage==='ready' || stage==='failed'){
+      this.videoTasks.delete(taskId)
+      if(prior){
+        const ok=stage==='ready' && !prior.stopped
+        this.recent.unshift({tool:'browser_video_analyze',ok,code:ok?undefined:prior.stopped?'CANCELLED':'VIDEO_FAILED',at:Date.now()})
+        this.recent.length=Math.min(12,this.recent.length)
+      }
+      return !!prior?.stopped
+    }
+    if(!prior && this.videoTasks.size>=16)throw new BrowserError('VIDEO_BUSY','视频任务过多。')
+    const progress=stage==='downloading'?'下载中 · '+(bytes/1048576).toFixed(1)+' MiB':
+      stage==='probing'?'检查视频格式':done?'提取画面 · '+done+' / '+total:'检测镜头变化'
+    const stopped=!!prior?.stopped || this.identity.paused || this.identity.strict
+    this.videoTasks.set(taskId,{startedAt:prior?.startedAt??Date.now(),updated:Date.now(),progress,stopped})
+    return stopped
   }
 
   async clearPointers() {
@@ -287,7 +323,11 @@ export class Session {
   async dispatch(tool: string, args: Args, signal: AbortSignal, id: string = crypto.randomUUID()): Promise<Result> {
     await this.ready
     if (signal.aborted) throw cancelled()
-    if (tool === 'browser_status') return this.status()
+    if (tool === 'browser_status') {
+      if(!args.videoTask)return this.status()
+      const videoCancelled=this.progress(args.videoTask)
+      return {...this.status(),videoCancelled}
+    }
     if (tool === 'browser_cancel') return {cancelled: this.cancel(args.taskId)}
     if (this.identity.paused) throw new BrowserError('PAUSED', 'DreamBrowser 已在侧边栏暂停。')
     if (tool === 'browser_tabs') {

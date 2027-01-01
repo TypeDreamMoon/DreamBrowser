@@ -154,7 +154,7 @@ test('downloads stop after Chrome pauses and errors are sanitized',async t=>{
   })
   const {data:{videoId}}=await run('video_analyze',{url,waitMs:0})
   control.paused=true
-  await delay(2900)
+  await delay(2100)
   await run('video_result',{videoId},'PAUSED')
   assert.deepEqual(await readdir(temp),[])
 })

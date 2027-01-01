@@ -14,6 +14,7 @@ const names: Record<string, string> = {
   scroll: '滚动网页', screenshot: '网页截图', wait: '等待内容', read: '读取正文', find: '查找内容',
   links: '提取链接', images: '列出图片', image: '读取图片', export_check: '检查导出权限',
   save_article: '保存文章', save_image: '保存图片', view_image: '查看配图', cancel: '取消任务',
+  video_analyze:'分析视频',
 }
 const failures: Record<string, string> = {
   TAB_ACTIVE: '已保留正在查看的标签', TAB_BUSY: '标签忙碌', TAB_CHANGED: '标签已更改',
@@ -178,7 +179,7 @@ export function startPanel(doc: Document, api: PanelApi) {
       row(origin, '允许后台访问', ['移除', () => run(() => send('removeOrigin', { origin }), '已移除站点。')])))
     list('running', 'idle', [s.tasks, s.grants], () => s.tasks.map(task => {
       const page = s.grants.find(g => g.id === task.tab)
-      return row(toolName(task.tool), [time(task.startedAt), page?.origin].filter(Boolean).join(' · '),
+      return row(toolName(task.tool), [time(task.startedAt), page?.origin, task.progress].filter(Boolean).join(' · '),
         ['取消', () => run(() => send('cancel', { taskId: task.taskId }), '已请求取消任务。')])
     }))
     list('recent', 'noRecent', s.recent, () => s.recent.map(item =>

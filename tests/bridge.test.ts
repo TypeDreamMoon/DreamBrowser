@@ -25,6 +25,23 @@ function port() {
   return {sent,onMessage:event<Args>(),onDisconnect:event<void>(),postMessage:(m:Args)=>sent.push(m),disconnect:()=>{}}
 }
 
+test('video task status reports bounded progress, allows panel cancellation and clears completed work',async t=>{
+  const original=globalThis.chrome
+  t.after(()=>{Object.assign(globalThis,{chrome:original})})
+  Object.assign(globalThis,{chrome:{storage:{local:storage(),session:storage()}}})
+  const session=new Session()
+  const taskId=randomUUID()
+  const poll=(stage:string,done=0)=>session.dispatch('browser_status',{videoTask:{taskId,stage,bytes:1048576,done,total:8}},new AbortController().signal)
+  assert.equal((await poll('downloading')).tasks[0].progress,'下载中 · 1.0 MiB')
+  assert.equal((await poll('sampling',3)).tasks[0].progress,'提取画面 · 3 / 8')
+  await assert.rejects(poll('sampling',9),{code:'INVALID_ARGUMENT'})
+  await session.ui({type:'ui',action:'cancel',taskId})
+  assert.equal((await poll('sampling',4)).videoCancelled,true)
+  const end=await poll('failed',4)
+  assert.equal(end.tasks.length,0)
+  assert.equal(end.recent[0].code,'CANCELLED')
+})
+
 test('Chrome Cancel opts out of future captures, closing a target leaves the preference alone', async t => {
   const original = globalThis.chrome
   t.after(() => { Object.assign(globalThis, {chrome:original}) })

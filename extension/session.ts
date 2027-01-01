@@ -92,7 +92,7 @@ export class Session {
         progress:entry.stopped?'正在取消':entry.progress})
     }
     return {
-      connected: this.connected, ...this.identity, allowExport: this.allowExport, videoIntegration:true,
+      connected: this.connected, ...this.identity, allowExport: this.allowExport, videoIntegration:true, videoProtocol:2,
       tasks,
       recent: this.recent.slice(), lastError: this.lastError,
       tabCount: this.grants.size, originCount: this.allowedOrigins.length, screenshotSessions:screenshotSessions()
@@ -126,9 +126,9 @@ export class Session {
   private progress(report:Args) {
     const {taskId,stage,bytes,done,total}=report
     if(typeof taskId!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(taskId)
-        || !['downloading','probing','sampling','ready','failed'].includes(stage)
+        || !['downloading','probing','sampling','audio','transcribing','ready','failed'].includes(stage)
         || ![bytes,done,total].every(n=>Number.isSafeInteger(n) && n>=0)
-        || done>total || total>16)throw invalid()
+        || done>total)throw invalid()
     const prior=this.videoTasks.get(taskId)
     if(stage==='ready' || stage==='failed'){
       this.videoTasks.delete(taskId)
@@ -140,7 +140,9 @@ export class Session {
       return !!prior?.stopped
     }
     if(!prior && this.videoTasks.size>=16)throw new BrowserError('VIDEO_BUSY','视频任务过多。')
-    const progress=stage==='downloading'?'下载中 · '+(bytes/1048576).toFixed(1)+' MiB':
+    const progress=stage==='audio'||stage==='transcribing'?
+      (stage==='audio'?'分析音量':'本机语音转录')+' · '+done+' / '+total:
+      stage==='downloading'?'读取中 · '+(bytes/1048576).toFixed(1)+' MiB':
       stage==='probing'?'检查视频格式':done?'提取画面 · '+done+' / '+total:'检测镜头变化'
     const stopped=!!prior?.stopped || this.identity.paused || this.identity.strict
     this.videoTasks.set(taskId,{startedAt:prior?.startedAt??Date.now(),updated:Date.now(),progress,stopped})
